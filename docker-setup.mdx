@@ -1,0 +1,170 @@
+---
+title: "Docker setup"
+description: "Run the Wiki Education Dashboard development environment using Docker and Docker Compose."
+---
+
+<Warning>
+  Docker is not an actively maintained part of this project. Docker-related dependencies and instructions may be out of date, and you may need to make adjustments. If you successfully get a development environment running with Docker, please open a pull request with any changes that were necessary.
+</Warning>
+
+Docker Compose runs the full stack — the Rails app, MySQL, and Redis — in containers, with your local project directory mounted into the app container so live code changes are reflected immediately.
+
+## Quick start
+
+```bash
+docker build -t wiki-edu-dashboard .
+docker compose up -d
+```
+
+The app will be available at `http://localhost:3000` once the init container finishes setting up the database.
+
+## Build the Docker image
+
+Make sure the Docker daemon is running. You can check its status with:
+
+```bash
+service docker status
+```
+
+From the root of the `WikiEduDashboard` directory, build the image:
+
+```bash
+docker build -t wiki-edu-dashboard .
+```
+
+This builds the `wiki-edu-dashboard` image using the project's `Dockerfile`. The image is based on `ruby:3.1.2-slim` and bundles the application with all its dependencies.
+
+## Run with Docker Compose
+
+The `docker-compose.yml` file defines three services: the Rails app, MySQL, and Redis.
+
+<Steps>
+  <Step title="Start all services">
+    ```bash
+    docker compose up
+    ```
+
+    Docker Compose starts an init container first, which waits for MySQL and Redis to be ready and then initializes the database. Once that succeeds, the app container starts and mounts your local project directory to `/app` inside the container.
+
+    You will see output similar to the following when the stack is ready:
+
+    ```
+    => Booting Puma
+    => Rails 7.0.4 application starting in development
+    => Run `bin/rails server --help` for more startup options
+    ...
+    <s> [webpack.Progress] 100%
+
+    60 assets
+    3389 modules
+    webpack 5.73.0 compiled successfully in 17961 ms
+    ```
+  </Step>
+  <Step title="Access the app">
+    Open `http://localhost:3000` in your browser. The app exposes:
+
+    - Port `3000` — Rails application
+    - Port `8080` — WebSocket
+  </Step>
+  <Step title="Develop locally">
+    Your local project directory is mounted into the container. Any changes you make in your editor are reflected inside the running container immediately.
+  </Step>
+</Steps>
+
+To run in detached (background) mode:
+
+```bash
+docker compose up -d
+```
+
+To stop all services:
+
+```bash
+docker compose down
+```
+
+## Monitoring containers
+
+Several commands and tools are useful for monitoring and administering the running containers:
+
+<CodeGroup>
+
+```bash View container resource usage
+# Install ctop (https://github.com/bcicen/ctop) for a top-like interface
+ctop
+```
+
+```bash List images
+docker images
+```
+
+```bash Inspect a container
+docker inspect <container-id>
+```
+
+```bash Tail container logs
+docker logs -f <container-name>
+```
+
+```bash Open a shell in a container
+docker exec -it <container-name> /bin/bash
+```
+
+</CodeGroup>
+
+For full Docker CLI reference, see [docs.docker.com/reference](https://docs.docker.com/reference/).
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="Permission errors when editing files on Linux">
+    On Linux, the container runs as root, which can cause permission errors when modifying files from the host. To fix this, reset ownership of the project directory to your user:
+
+    ```bash
+    sudo chown $USER:$GROUPS -R ./
+    ```
+  </Accordion>
+  <Accordion title="'There is an issue connecting with your hostname mysql'">
+    If you see a database connection error referencing the hostname `mysql`, run the included helper script:
+
+    ```bash
+    bash ./update_hosts.sh
+    ```
+
+    This script retrieves the IP address of the MySQL container and updates `/etc/hosts` to map the `mysql` hostname correctly. It is designed for Linux distributions such as Fedora.
+  </Accordion>
+  <Accordion title="Init container fails to start">
+    Check the init container logs for details:
+
+    ```bash
+    docker logs -f wikiedudashboard-init-1
+    ```
+
+    Common causes include MySQL not being ready in time or a misconfigured `config/database.yml`. You can re-run `docker compose up` once the issue is resolved — the init container will retry.
+  </Accordion>
+  <Accordion title="Docker daemon is not running">
+    Start the Docker service:
+
+    ```bash
+    # Linux (systemd)
+    sudo systemctl start docker
+
+    # Linux (init.d)
+    sudo service docker start
+
+    # macOS / Windows
+    # Open Docker Desktop from your Applications folder or system tray
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Manual setup" icon="terminal" href="/quickstart">
+    Set up the development environment directly on your machine without Docker.
+  </Card>
+  <Card title="Troubleshooting" icon="wrench" href="/operations/troubleshooting">
+    More common setup issues and solutions.
+  </Card>
+</CardGroup>

@@ -1,0 +1,319 @@
+---
+title: "Configuration"
+description: "All application.yml configuration options for the Wiki Education Dashboard and Programs & Events Dashboard."
+---
+
+## Overview
+
+The Dashboard is configured through `config/application.yml`. In production this file is generated from secrets management; in development, copy `config/application.example.yml` to `config/application.yml` and edit it. All keys are read as environment variables at boot time via the `figaro` gem.
+
+```bash
+cp config/application.example.yml config/application.yml
+```
+
+<Warning>
+  Never commit `config/application.yml` to version control — it contains credentials. The repository includes `config/application.example.yml` with safe placeholder values for development.
+</Warning>
+
+---
+
+## Dashboard mode
+
+The single most important configuration switch determines which product the application runs as.
+
+```yaml
+# true  → Wiki Education Dashboard (wikiedu.org, US higher-education focus)
+# false → Programs & Events Dashboard (outreachdashboard.wmflabs.org, global community)
+wiki_education: 'false'
+```
+
+Features gated by `wiki_education: true` include Wiki Ed-specific assignment workflows, student greeting checks, and certain alert types. Most global community features are available in both modes.
+
+---
+
+## Identity and branding
+
+```yaml
+# Display name shown in the UI and page titles
+dashboard_title: Programs and Events Dashboard
+
+# Canonical root URL of the deployment (no protocol prefix)
+dashboard_url: outreachdashboard.wmflabs.org
+
+# Content for the HTML <meta name="description"> tag
+meta_description: Programs and Events dashboard for Wikimedia editing projects
+
+# Contact address displayed in the UI
+contact_email: 'contact@wikiedu.org'
+
+# Logo image filename — file must be placed under app/assets/images/
+logo_file: "outreach-logo.png"
+
+# Favicon filename for production
+favicon_file: "outreach-logo.png"
+
+# Favicon filename for development builds
+favicon_dev_file: "favicon_dev.png"
+```
+
+---
+
+## Security
+
+```yaml
+# Required: base secret for cookie signing and session encryption.
+# Generate a new value with: rails secret
+secret_key_base: <output of `rails secret`>
+```
+
+---
+
+## Wikimedia OAuth
+
+The Dashboard authenticates users via Wikimedia's OAuth 1.0a. Register a consumer at [Special:OAuthConsumerRegistration](https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose). The consumer will only be usable by the registering account until approved by Wikimedia Foundation staff.
+
+```yaml
+# OAuth consumer key
+wikipedia_token: 6e171fe7c5fc549ecce52471d22a6b0a
+
+# OAuth consumer secret
+wikipedia_secret: 7f345a52566194a19d2adba5fcbb802e8c79f7ef
+
+# Comma-separated list of OAuth client IDs the system uses for wiki edits
+oauth_ids: '252,212'
+```
+
+<Note>
+  The example token and secret in `application.example.yml` are for a read-only (auth-only) development consumer. They allow login but not wiki edits.
+</Note>
+
+---
+
+## Wiki output
+
+```yaml
+# Prevent the Dashboard from making any edits to wiki pages.
+# Set to 'true' in development to avoid unintended on-wiki changes.
+disable_wiki_output: 'true'
+
+# Per-wiki edit enablement. Add one line per wiki where edits are allowed.
+# Format: edit_<language>.<project_url>: "true"
+# edit_en.wikipedia.org: "true"
+
+# The default Wikipedia language edition used as the fallback home wiki
+wiki_language: en
+
+# Prefix for course pages created on-wiki on behalf of users
+# Use a userspace prefix (e.g., User:Ragesock) in development
+course_prefix: 'User:Ragesock'
+course_talk_prefix: 'User_talk:Ragesock'
+
+# Community discussion page where new courses are announced
+course_announcement_page: 'User:Ragesock'
+
+# User Agent string — must comply with Wikimedia Foundation User-Agent Policy
+user_agent: 'WikiEduDashboard Dev/1.0 (https://github.com/WikiEducationFoundation/WikiEduDashboard)'
+```
+
+---
+
+## Training content
+
+Training modules, slides, and libraries are read from pages on Meta-Wiki. Configure the page prefixes here:
+
+```yaml
+# Meta-Wiki page that lists training module library definitions
+training_libraries_wiki_page: 'Training modules/dashboard/libraries'
+
+# Meta-Wiki page that lists individual training modules
+training_modules_wiki_page: 'Training modules/dashboard/modules'
+
+# Meta-Wiki page that lists training slides
+training_slides_wiki_page: 'Training modules/dashboard/slides'
+
+# MediaWiki page ID of the page users must edit to be counted as having
+# completed training (used for verification)
+training_page_id: '36892501'
+```
+
+---
+
+## Error logging
+
+```yaml
+# Sentry DSN for exception tracking.
+# Obtain from your Sentry project settings → Client Keys.
+# Leave blank to disable Sentry.
+sentry_dsn: 'https://<public_key>@sentry.myserver.com/<project_id>'
+```
+
+See [Tools & Integrations → Sentry](/reference/tools-and-integrations#error-logging--sentry) for setup details.
+
+---
+
+## Update behavior
+
+```yaml
+# How many days after a course ends should the Dashboard continue fetching data for it
+update_length: "30"
+
+# Timeslice duration in seconds. 86400 = 1 day.
+# Shorter values produce finer-grained aggregation but increase update time.
+TIMESLICE_DURATION: '86400'
+
+# Uncomment to disable pageview stat updates
+# no_views: "true"
+
+# Uncomment to use debug-level logging for cron update jobs (default: info)
+# cron_log_debug: "true"
+```
+
+---
+
+## Campaigns
+
+```yaml
+# Slug of the campaign that receives courses not assigned to any other campaign
+default_campaign: "miscellanea"
+
+# Minimum wp10 quality score for a draft/article to be flagged as a potential DYK candidate
+dyk_wp10_limit: "30"
+```
+
+---
+
+## Email
+
+```yaml
+# Default From: address for outgoing system emails
+SENDER_EMAIL_ADDRESS: 'test@example.com'
+
+# In non-production environments, restrict outgoing email to this address only
+survey_test_email: 'developer@yourdomain.me'
+
+# Username of the communications manager who receives certain alert emails
+# Leave blank to disable
+communications_manager: 'Sage (Wiki Ed)'
+
+# Username of the user who receives technical help requests from the Get Help button
+# Leave blank to disable
+technical_help_staff: 'Sage (Wiki Ed)'
+```
+
+---
+
+## Ticketing and Salesforce
+
+```yaml
+# Domain used for forwarding inbound ticket emails
+TICKET_FORWARDING_DOMAIN: 'wikiedu.org'
+
+# BCC address for Salesforce email logging
+SALESFORCE_BCC_EMAIL: 'salesforce@salesforce.com'
+```
+
+---
+
+## Wikimedia Event Center
+
+```yaml
+# Shared secret for authenticating requests from the Wikimedia Campaigns Platform.
+# Generate with: rails secret
+# WikimediaCampaignsPlatformSecret: '<output of rails secret>'
+```
+
+---
+
+## LTI (Canvas / LMS integration)
+
+```yaml
+# API key for the LTIAAS service
+LTIAAS_API_KEY: 'example_api_key'
+
+# Your LTIAAS subdomain
+LTIAAS_DOMAIN: 'example.ltiaas.com'
+```
+
+---
+
+## Originality checking
+
+```yaml
+# API key for Originality.ai plagiarism checking
+originality_api_key: 'example_api_key'
+```
+
+---
+
+## Site notice
+
+```yaml
+# Optional: banner message displayed at the top of every page for all users.
+# Uncomment and set a message to activate it.
+# sitenotice: "NOTICE: The system will go down for maintenance at 18:00 UTC."
+```
+
+---
+
+## Development
+
+```yaml
+# Enable hot-loading (webpack-dev-server HMR). Requires `yarn hot` to be running.
+hot_loading: 'false'
+```
+
+---
+
+## Full reference
+
+The table below lists every key from `config/application.example.yml` with its type and default.
+
+<AccordionGroup>
+  <Accordion title="All configuration keys">
+
+    | Key | Type | Default (example) | Description |
+    |---|---|---|---|
+    | `wiki_education` | boolean string | `'false'` | Enables Wiki Education mode |
+    | `dashboard_title` | string | `Programs and Events Dashboard` | UI display name |
+    | `dashboard_url` | string | `outreachdashboard.wmflabs.org` | Canonical root URL |
+    | `meta_description` | string | — | HTML meta description |
+    | `contact_email` | string | `contact@wikiedu.org` | Contact address in UI |
+    | `secret_key_base` | string | — | Rails session secret (required) |
+    | `sitenotice` | string | *(unset)* | Global site notice banner |
+    | `training_slides_wiki_page` | string | `Training modules/dashboard/slides` | Meta-Wiki slide page prefix |
+    | `training_modules_wiki_page` | string | `Training modules/dashboard/modules` | Meta-Wiki module page prefix |
+    | `training_libraries_wiki_page` | string | `Training modules/dashboard/libraries` | Meta-Wiki library page prefix |
+    | `wikipedia_token` | string | — | OAuth consumer key |
+    | `wikipedia_secret` | string | — | OAuth consumer secret |
+    | `disable_wiki_output` | boolean string | `'true'` | Disables all on-wiki edits |
+    | `wiki_language` | string | `en` | Default Wikipedia language code |
+    | `course_prefix` | string | `User:Ragesock` | On-wiki course page prefix |
+    | `course_talk_prefix` | string | `User_talk:Ragesock` | On-wiki course talk prefix |
+    | `course_announcement_page` | string | `User:Ragesock` | Community announcement page |
+    | `oauth_ids` | string | `'252,212'` | Comma-separated OAuth client IDs |
+    | `user_agent` | string | — | HTTP User-Agent for API calls |
+    | `training_page_id` | string | `'36892501'` | Page ID for training completion check |
+    | `sentry_dsn` | string | *(unset)* | Sentry DSN URL |
+    | `default_campaign` | string | `miscellanea` | Default campaign slug |
+    | `update_length` | string | `"30"` | Days to update after course end |
+    | `dyk_wp10_limit` | string | `"30"` | DYK quality score threshold |
+    | `cron_log_debug` | boolean string | *(unset)* | Debug logging for cron jobs |
+    | `no_views` | boolean string | *(unset)* | Disable pageview updates |
+    | `logo_file` | string | `outreach-logo.png` | Logo image filename |
+    | `favicon_file` | string | `outreach-logo.png` | Production favicon filename |
+    | `favicon_dev_file` | string | `favicon_dev.png` | Development favicon filename |
+    | `hot_loading` | boolean string | `'false'` | Enable webpack HMR |
+    | `SENDER_EMAIL_ADDRESS` | string | `test@example.com` | Default email From address |
+    | `TICKET_FORWARDING_DOMAIN` | string | `wikiedu.org` | Ticket forwarding domain |
+    | `SALESFORCE_BCC_EMAIL` | string | — | Salesforce BCC address |
+    | `survey_test_email` | string | — | Restricted email address for non-production |
+    | `communications_manager` | string | `Sage (Wiki Ed)` | Alert recipient username |
+    | `technical_help_staff` | string | `Sage (Wiki Ed)` | Help request recipient username |
+    | `WikimediaCampaignsPlatformSecret` | string | *(unset)* | Event Center shared secret |
+    | `LTIAAS_API_KEY` | string | — | LTIAAS API key |
+    | `LTIAAS_DOMAIN` | string | — | LTIAAS domain |
+    | `TIMESLICE_DURATION` | string | `'86400'` | Timeslice length in seconds |
+    | `originality_api_key` | string | — | Originality.ai API key |
+
+  </Accordion>
+</AccordionGroup>

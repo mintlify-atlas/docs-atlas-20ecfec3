@@ -1,0 +1,272 @@
+---
+title: "Tools & Integrations"
+description: "External APIs, Toolforge tools, and third-party services that the Wiki Education Dashboard integrates with."
+---
+
+## Overview
+
+The Dashboard integrates with a range of Wikimedia-hosted tools and external services to provide authorship tracking, plagiarism detection, article quality scoring, article scoping, error monitoring, and LMS connectivity. This page documents each integration, its purpose, the code entry point, and any configuration required.
+
+---
+
+## Error logging — Sentry
+
+[Sentry](https://github.com/getsentry/sentry) captures unhandled exceptions from both the Rails application and the Sidekiq workers. Errors are grouped, deduplicated, and surfaced in the Sentry web UI with full stack traces and request context.
+
+**Configuration:** Add your Sentry project DSN to `config/application.yml`:
+
+```yaml config/application.yml
+sentry_dsn: 'https://<public_key>@sentry.myserver.com/<project_id>'
+```
+
+<Note>
+  You need access to a Sentry server instance (self-hosted or Sentry.io) before enabling this. Leave `sentry_dsn` blank or omit it to disable error reporting.
+</Note>
+
+---
+
+## Bundle analysis — Webpack
+
+To analyze JavaScript bundle size and identify large dependencies, generate a `stats.json` file and upload it to one of the [Webpack bundle analysis tools](https://webpack.js.org/guides/code-splitting/#bundle-analysis).
+
+<Tabs>
+  <Tab title="Production build">
+    ```bash
+    npx webpack --mode production --profile --json > stats.json
+    ```
+  </Tab>
+  <Tab title="Development build">
+    ```bash
+    npx webpack --mode development --profile --json > stats.json
+    ```
+  </Tab>
+</Tabs>
+
+Upload the resulting `stats.json` to a tool such as [webpack-bundle-analyzer](https://github.com/webpack-contrib/webpack-bundle-analyzer) or [Statoscope](https://statoscope.tech/). See the [Webpack stats API docs](https://webpack.js.org/api/stats/) for details on the file format.
+
+---
+
+## WikiWho API — authorship tracking
+
+**Live:** `wikiwho-api.wmcloud.org`  
+**Source:** [github.com/wikimedia/wikiwho_api](https://github.com/wikimedia/wikiwho_api)  
+**Docs:** `wikiwho-api.wmcloud.org/gesis_home`
+
+The WikiWho API parses the full revision history of a Wikipedia article and traces the provenance of each token (word) — identifying which editor originally added, removed, or reintroduced it.
+
+The Dashboard uses WikiWho in the **ArticleViewer** component to display word-level authorship information.
+
+**Entry point:** `app/assets/javascripts/components/common/ArticleViewer/utils/URLBuilder.js`
+
+```javascript
+// URLBuilder constructs the WikiWho API URL for a given article and revision
+const wikiwhoUrl = URLBuilder.wikiwhoUrl(articleTitle, revisionId);
+```
+
+The `ArticleViewerAPI` class (`ArticleViewerAPI.js`) fetches parsed article data from this URL and passes it to the viewer for rendering.
+
+---
+
+## WhoColor API — color-coded authorship
+
+**Live:** `wikiwho-api.wmcloud.org/en/whocolor/v1.0.0-beta/`  
+**Source:** [github.com/wikimedia/wikiwho_api](https://github.com/wikimedia/wikiwho_api)
+
+WhoColor extends WikiWho by adding per-author color assignments to the token-level authorship data. Each `<span>` in the rendered article HTML is annotated with a user-specific CSS class so that contributions from different editors are visually distinct.
+
+**Entry point:** `app/assets/javascripts/components/common/ArticleViewer/containers/ArticleViewer.jsx`
+
+```javascript
+// highlightAuthors replaces plain spans with color-classed versions
+highlightAuthors(whoColorData, articleHtml);
+```
+
+---
+
+## WikidataDiffAnalyzer gem
+
+**Source and docs:** [github.com/WikiEducationFoundation/wikidata-diff-analyzer](https://github.com/WikiEducationFoundation/wikidata-diff-analyzer)
+
+A Ruby gem that computes structured diffs between Wikidata revisions. Given a list of revision IDs, it returns counts of added, removed, and changed claims, references, labels, descriptions, aliases, and sitelinks.
+
+**Entry point:** `app/services/update_wikidata_stats_timeslice.rb`
+
+The service passes a batch of Wikidata revision IDs to the gem, serializes the result, and stores it in the `summary` field of each revision record. This powers the per-edit Wikidata statistics shown on course pages.
+
+```ruby
+# Internally invoked during Wikidata course updates
+UpdateWikidataStatsTimeslice.new(course, wiki, timeslice).run
+```
+
+---
+
+## Lift Wing API — article quality scoring
+
+**Live:** `api.wikimedia.org` (Lift Wing)  
+**Source:** [gerrit.wikimedia.org/g/machinelearning/liftwing/](https://gerrit.wikimedia.org/g/machinelearning/liftwing/)  
+**Docs:** [api.wikimedia.org/wiki/Lift_Wing_API](https://api.wikimedia.org/wiki/Lift_Wing_API)  
+**Phabricator:** [T#5020](https://phabricator.wikimedia.org/project/profile/5020/)
+
+Lift Wing (formerly ORES) provides machine-learning predictions for article quality (`wp10` scale: Stub, Start, C, B, GA, FA) and item quality (for Wikidata). The Dashboard fetches scores for each revision and its parent revision so it can display the quality improvement attributable to each edit.
+
+**Server-side entry point:** `lib/lift_wing_api.rb` → `LiftWingApi`
+
+```ruby
+api = LiftWingApi.new(wiki)
+scores = api.get_revision_data(revision_ids)
+# => { rev_id => { 'wp10' => { 'score' => { 'prediction' => 'B', ... } } } }
+```
+
+**Client-side entry point:** `app/assets/javascripts/actions/article_finder_action.js`
+
+```javascript
+// Fetches quality scores for articles in the Article Finder UI
+fetchPageRevisionScore(revisionIds);
+```
+
+<Note>
+  Lift Wing does not support all language wikis equally. Score availability depends on whether a model has been trained for that language. The API returns an error for unsupported wikis.
+</Note>
+
+---
+
+## Reference Counter API
+
+**Live:** `reference-counter.toolforge.org`  
+**Source:** [gitlab.wikimedia.org/toolforge-repos/reference-counter](https://gitlab.wikimedia.org/toolforge-repos/reference-counter)  
+**Phabricator:** [T352177](https://phabricator.wikimedia.org/T352177)
+
+Returns the number of references present in a specified revision. The Dashboard uses this to track reference growth as a proxy for source quality improvement.
+
+**Entry point:** `lib/reference_counter_api.rb` → `ReferenceCounterApi`
+
+```ruby
+api = ReferenceCounterApi.new(wiki)
+counts = api.get_reference_counts(revision_ids)
+# => { rev_id => reference_count }
+```
+
+Requests are batched. The API does **not** support Wikidata (which calculates references differently).
+
+---
+
+## Suspected Plagiarism API / CopyPatrol
+
+<CardGroup cols={2}>
+  <Card title="Suspected Plagiarism API" icon="shield-halved">
+    **Live:** `ruby-suspected-plagiarism.toolforge.org`  
+    **Source:** [github.com/WikiEducationFoundation/ruby-suspected-plagiarism](https://github.com/WikiEducationFoundation/ruby-suspected-plagiarism)
+
+    A Toolforge API that surfaces recent Wikipedia edits flagged as potential copyright violations. The Dashboard queries this API during every constant update cycle.
+  </Card>
+  <Card title="CopyPatrol" icon="copy">
+    **Live:** `copypatrol.wmcloud.org`  
+    **Source:** [github.com/wikimedia/CopyPatrol](https://github.com/wikimedia/CopyPatrol)  
+    **Docs:** [meta.wikimedia.org/wiki/CopyPatrol](https://meta.wikimedia.org/wiki/CopyPatrol)
+
+    The underlying plagiarism detection system that compares Wikipedia revisions against external sources. The Suspected Plagiarism API wraps CopyPatrol data.
+  </Card>
+</CardGroup>
+
+**Entry point:** `lib/importers/plagiabot_importer.rb` → `PlagiabotImporter`
+
+```ruby
+# Called every 4 minutes by ConstantUpdate
+PlagiabotImporter.find_recent_plagiarism
+```
+
+When a new suspected plagiarism case is found that matches a revision in the Dashboard database, an alert is created and routed to content experts for review.
+
+---
+
+## PagePile — static article lists
+
+**Live:** `pagepile.toolforge.org`  
+**Source:** [bitbucket.org/magnusmanske/pagepile](https://bitbucket.org/magnusmanske/pagepile/src/master/)  
+**Docs:** `pagepile.toolforge.org/howto.html`
+
+PagePile stores named, permanent snapshots of wiki article lists. Instructors can enter a PagePile ID or URL during course creation to scope the course to a fixed set of articles.
+
+**Entry point:** `lib/pagepile_api.rb` → `PagePileApi`
+
+```ruby
+api = PagePileApi.new(category)
+api.import_titles   # validates wiki consistency and upserts article titles
+```
+
+**UI component:** `app/assets/javascripts/components/course_creator/scoping_methods/pagepile_scoping.jsx`
+
+---
+
+## PetScan — dynamic article queries
+
+**Live:** `petscan.wmcloud.org`  
+**Source:** [github.com/magnusmanske/petscan_rs](https://github.com/magnusmanske/petscan_rs)  
+**Docs:** [meta.wikimedia.org/wiki/PetScan/en](https://meta.wikimedia.org/wiki/PetScan/en)
+
+PetScan generates dynamic article lists from intersections of categories, templates, Wikidata item properties, and more. The Dashboard fetches these lists by PSID (PetScan query ID) or URL and uses them to scope course article tracking.
+
+**Entry point:** `lib/petscan_api.rb` → `PetScanApi`
+
+```ruby
+api = PetScanApi.new(category)
+api.import_titles   # fetches the current query result and upserts titles
+```
+
+**UI component:** `app/assets/javascripts/components/course_creator/scoping_methods/petscan_scoping.jsx`
+
+<Warning>
+  PetScan results are dynamic — the article list returned can change between imports as Wikipedia's category structure changes. PagePile should be used when a fixed snapshot is required.
+</Warning>
+
+---
+
+## Wikimedia Event Center
+
+The Dashboard can receive event registrations from the [Wikimedia Campaigns Platform](https://meta.wikimedia.org/wiki/Wikimedia_Campaigns_Platform) via a shared secret. This allows event organizers to sync participant lists from the Event Center into Dashboard courses.
+
+**Configuration:** Generate a secret with `rails secret` and add it to `config/application.yml`:
+
+```yaml config/application.yml
+WikimediaCampaignsPlatformSecret: '<output of rails secret>'
+```
+
+<Note>
+  Leave this key blank or omit it to disable Event Center integration.
+</Note>
+
+---
+
+## LTI launch — Canvas / LMS integration
+
+The Dashboard supports [LTI (Learning Tools Interoperability)](https://www.imsglobal.org/activity/learning-tools-interoperability) launches via the [LTIAAS](https://ltiaas.com/) service. This allows the Dashboard to be embedded in or launched from Canvas, Moodle, and other LMS platforms.
+
+**Configuration:**
+
+```yaml config/application.yml
+LTIAAS_API_KEY: '<your LTIAAS API key>'
+LTIAAS_DOMAIN: '<your LTIAAS subdomain>.ltiaas.com'
+```
+
+---
+
+## WMFLabsTools — Replica database access
+
+**Live:** `replica-revision-tools.wmcloud.org`  
+**Toolforge tool:** [wikiedudashboard](https://toolsadmin.wikimedia.org/tools/id/wikiedudashboard)  
+**Source:** [github.com/WikiEducationFoundation/WikiEduDashboardTools](https://github.com/WikiEducationFoundation/WikiEduDashboardTools)
+
+A set of PHP endpoints that query Wikimedia's replica databases. The Dashboard uses these to bulk-fetch revision and article data without needing direct database access. The specific replica database queried depends on which wiki is being updated.
+
+**Key endpoints:**
+
+| Endpoint | Purpose |
+|---|---|
+| `/revisions.php` | Fetch revisions by user within a time range |
+| `/articles.php` | Verify article/revision existence, including deleted content |
+
+**Entry point:** `lib/replica.rb` → `Replica`
+
+<Warning>
+  The replica database can lag behind live MediaWiki by minutes to hours. Use the MediaWiki API directly when up-to-date data is required (e.g., checking article existence immediately after a new article is created).
+</Warning>

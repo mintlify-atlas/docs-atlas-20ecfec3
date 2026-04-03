@@ -1,0 +1,166 @@
+---
+title: "Assignment Wizard"
+description: "Use the assignment wizard to generate a structured week-by-week course timeline with training modules, handouts, and assignment milestones."
+---
+
+The **assignment wizard** guides instructors through a series of questions about their course format, subject area, and program goals, then automatically generates a week-by-week timeline of blocks. Each block contains tasks, training modules, and handout links appropriate to the course type selected.
+
+## Accessing the wizard
+
+The wizard is available within a course after it has been created. Navigate to the **Timeline** tab of your course and click **Use Assignment Wizard**, or go directly to:
+
+```
+/wizards
+```
+
+To run a specific wizard by ID:
+
+```
+GET /wizards/:wizard_id
+```
+
+To submit wizard selections for a course:
+
+```
+POST /courses/:course_id/wizard/:wizard_id
+```
+
+<Note>
+  You must be an instructor or admin on the course to run the wizard. Running the wizard replaces any existing timeline content with the generated one.
+</Note>
+
+## What the wizard configures
+
+The wizard collects information in several steps to determine how to build the timeline:
+
+<Steps>
+  <Step title="Course format">
+    Choose how your course is structured. Options vary by deployment but typically include:
+
+    - A course where students individually improve existing Wikipedia articles
+    - A course where students collaborate on a group article
+    - A course where students create new Wikipedia articles
+
+    The selected format determines which milestone blocks are included and at what point in the timeline.
+  </Step>
+  <Step title="Subject area">
+    Choose the subject area or discipline (e.g., sciences, humanities, social sciences, medicine). Some subject areas include specialized handouts and guidance links relevant to that field.
+  </Step>
+  <Step title="Wikipedia training modules">
+    Select which Wikipedia training modules to assign to students. The wizard offers a curated set of modules from the training library. Selected modules are inserted into the appropriate weeks in the timeline.
+
+    The standard student training library is `students` (accessible at `/training/students`).
+  </Step>
+  <Step title="Handouts and resources">
+    Choose supplementary handouts to include. Selected handouts are assembled into a timeline block with direct links. Each handout corresponds to a shortlink on wikiedu.org.
+
+    Handout logic is handled by `WizardTimelineManager` in `lib/wizard_timeline_manager.rb`. Each handout is identified by a logic key (e.g., `art_history_handout`) defined in the `HANDOUTS` hash.
+  </Step>
+  <Step title="Assignment milestones">
+    The wizard inserts milestone blocks for key assignment checkpoints based on the selected course format. Examples of common milestones:
+
+    - Bibliography and sources due
+    - Sandbox draft due
+    - Peer review
+    - Final article move to mainspace
+  </Step>
+</Steps>
+
+## Timeline structure
+
+The output of the wizard is a set of **weeks**, each containing one or more **blocks**. A block is the smallest unit of the timeline and can contain:
+
+- A title and description
+- A due date or grade weight
+- A list of tasks (freeform text items)
+- A list of training module IDs to assign to students for that week
+
+Weeks are ordered sequentially starting from the course `timeline_start` date.
+
+### Week and block API
+
+The timeline is stored and updated via:
+
+```bash
+POST /courses/:course_id/timeline     # Full timeline save
+```
+
+Individual resources:
+
+```bash
+GET  /weeks                           # All weeks
+GET  /weeks/:id                       # Single week
+PUT  /weeks/:id                       # Update a week
+DELETE /weeks/:id                     # Delete a week
+
+GET  /blocks/:id                      # Single block
+PUT  /blocks/:id                      # Update a block
+DELETE /blocks/:id                    # Delete a block
+```
+
+You can also delete all weeks at once:
+
+```bash
+DELETE /courses/:id/delete_all_weeks
+```
+
+### Enabling and disabling the timeline
+
+The timeline feature can be toggled on or off per course:
+
+```bash
+POST /courses/:course_id/enable_timeline
+POST /courses/:course_id/disable_timeline
+```
+
+For `ClassroomProgramCourse`, the timeline is always enabled. For other course types, it is opt-in and controlled by the `timeline_enabled` flag.
+
+## Course types and program formats
+
+The wizard adapts its output based on the course type and the format choices made during the wizard steps. Key differences:
+
+<Tabs>
+  <Tab title="ClassroomProgramCourse">
+    The timeline is always enabled. The wizard assumes a semester-length course with individual article assignments, training modules from the `students` library, and Wikipedia-specific milestones (sandbox draft, peer review, mainspace move).
+
+    Wiki edits are enabled and a wiki course page is automatically created when the course is submitted.
+  </Tab>
+  <Tab title="BasicCourse / Editathon / ArticleScopedProgram">
+    The timeline is optional. The wizard can be run to generate a simplified timeline, but many programs using these types run short events and configure their timeline manually.
+
+    Multiple roles per user are allowed for these types, so a single person can act as both organizer and editor.
+  </Tab>
+</Tabs>
+
+## Adding new handouts
+
+To add a new handout option to the wizard:
+
+<Steps>
+  <Step title="Create a shortlink">
+    Add a new wikiedu.org shortlink in the `.htaccess` file of wikiedu.org that points directly to the handout file.
+  </Step>
+  <Step title="Add a wizard option">
+    In the relevant `wizard.yml` or `content.yml` file, add a new option entry with a `logic` key representing the handout selection (e.g., `logic: art_history_handout`).
+  </Step>
+  <Step title="Register the handout">
+    Add the logic key as a new entry in the `HANDOUTS` hash in `lib/wizard_timeline_manager.rb`, following the pattern of existing entries. The value should include the display title and shortlink URL.
+  </Step>
+  <Step title="Test the output">
+    Create a course timeline using the updated wizard and verify that the new handout block is inserted with a working link in the expected position.
+  </Step>
+</Steps>
+
+## Cloning a course timeline
+
+Rather than running the wizard for every new course, instructors can clone an existing course to reuse its timeline:
+
+```bash
+POST /clone_course/:id
+```
+
+This creates a copy of the course with the same title, dates, timeline, and configuration. Cloning is available for `ClassroomProgramCourse` instances that have not yet been approved, and for any course tagged with `cloneable`.
+
+<Tip>
+  Cloning is useful when an instructor teaches the same course across multiple sections or terms. Run the wizard once to build the ideal timeline, then clone it for future sections.
+</Tip>

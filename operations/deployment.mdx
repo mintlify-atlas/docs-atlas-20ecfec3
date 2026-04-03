@@ -1,0 +1,223 @@
+---
+title: "Deployment"
+description: "Deploy the Wiki Education Dashboard to production, staging, or wmflabs using Capistrano."
+---
+
+The Dashboard uses [Capistrano](https://en.wikipedia.org/wiki/Capistrano_%28software%29) for deployment. Deployments require SSH access to the target server with agent forwarding enabled.
+
+## Prerequisites
+
+- SSH access to the target server
+- SSH agent forwarding configured (`forward_agent: true` is set in `config/deploy.rb`)
+- Capistrano installed (`bundle exec cap --version`)
+- Changes merged to the `master` branch on GitHub
+
+## Deployment targets
+
+| Target | Branch | URL |
+|---|---|---|
+| `production` | `production` | dashboard.wikiedu.org |
+| `staging` | `staging` | dashboard-testing.wikiedu.org |
+| `wmflabs` | `wmflabs` | outreachdashboard.wmflabs.org |
+
+<Note>
+`staging` and `production` can be deployed automatically via CI. Merge `master` into the `production` or `staging` branch and push to GitHub — the CI server will deploy after a successful test run. `wmflabs` must always be deployed manually.
+</Note>
+
+## Standard deployment workflow
+
+<Steps>
+  <Step title="Work through the contributing checklist">
+    Verify your changes pass the [contributing checklist](/development/contributing) before proceeding.
+  </Step>
+
+  <Step title="Push or merge to the master branch">
+    Ensure your changes are merged into `master` on GitHub.
+  </Step>
+
+  <Step title="Pause cron jobs if the deploy includes a migration">
+    If your code includes a database migration, pause CRON jobs on the target server before deploying to prevent database lock conflicts. Wait long enough for any existing updates to finish — as of October 2016, updates take just over 2 hours.
+
+    ```bash
+    cap <staging|production|wmflabs> sake task="batch:pause"
+    ```
+  </Step>
+
+  <Step title="Deploy to the target server">
+    <Tabs>
+      <Tab title="Production">
+        ```bash
+        cap production deploy
+        ```
+      </Tab>
+      <Tab title="Staging">
+        ```bash
+        cap staging deploy
+        ```
+      </Tab>
+      <Tab title="wmflabs">
+        ```bash
+        cap wmflabs deploy
+        ```
+      </Tab>
+    </Tabs>
+
+    Capistrano performs the following steps automatically during deploy:
+
+    1. Runs `yarn build` locally to compile assets
+    2. Quiets all Sidekiq processes (stops fetching new jobs from Redis)
+    3. Stops Sidekiq gracefully before migrations run (puts unfinished jobs back to the queue)
+    4. Runs database migrations
+    5. Rsyncs compiled assets to the server
+    6. Symlinks the new release
+    7. Ensures permissions on `/tmp/cache`
+    8. Restarts Passenger
+    9. Starts all Sidekiq processes with the new code
+  </Step>
+
+  <Step title="Unpause cron jobs (if paused)">
+    If you paused CRON jobs in step 3, resume them now:
+
+    ```bash
+    cap <staging|production|wmflabs> sake task="batch:resume"
+    ```
+  </Step>
+
+  <Step title="Restart Sidekiq queues if needed">
+    If your changes include code that runs through Sidekiq, manually restart the relevant queue to ensure the new code is loaded. Skipping this step can cause stale-code errors.
+
+    ```bash
+    sudo systemctl restart <sidekiq-queue>
+    ```
+
+    Available queues: `sidekiq-default`, `sidekiq-short`, `sidekiq-medium`, `sidekiq-long`, `sidekiq-daily`, `sidekiq-constant`.
+  </Step>
+</Steps>
+
+## Sidekiq process management
+
+Capistrano manages Sidekiq processes automatically during deployment using `systemctl` signals. The lifecycle during a normal deploy is:
+
+| Phase | Signal | Effect |
+|---|---|---|
+| `deploy:starting` | `TSTP` (quiet) | Stops fetching new jobs; running jobs continue |
+| `deploy:migrate` | `TERM` (stop) | Graceful shutdown; incomplete jobs return to Redis |
+| `deploy:published` | `start` | Starts processes with new code |
+| `deploy:failed` | `restart` | Restarts all processes on failure |
+
+To deploy without restarting Sidekiq (e.g. for asset-only changes):
+
+```bash
+cap production deploy skip_sidekiq=true
+```
+
+To skip the local asset build:
+
+```bash
+cap production deploy skip_build=true
+```
+
+## Running rake tasks remotely
+
+Use `sake` to run rake tasks on a remote server via Capistrano:
+
+```bash
+cap production sake task="batch:pause"
+```
+
+<Warning>
+Batch updates can take a long time. Avoid running them live through Capistrano if possible — they will hold the Capistrano session open until completion.
+</Warning>
+
+## Deployment configuration
+
+Key settings in `config/deploy.rb`:
+
+```ruby
+lock '3.20.0'
+
+set :application, 'wiki_edu_dashboard'
+set :repo_url, 'git@github.com:WikiEducationFoundation/WikiEduDashboard.git'
+set :ssh_options, forward_agent: true
+
+# Shared files linked across releases
+set :linked_files, fetch(:linked_files, []).push(
+  'config/application.yml',
+  'config/database.yml',
+  'config/secrets.yml',
+  'config/newrelic.yml'
+)
+
+# Shared directories linked across releases
+set :linked_dirs, fetch(:linked_dirs, []).push('bin', 'log', 'tmp', 'public/system')
+```
+
+The Capfile loads Capistrano plugins for RVM, Bundler, Rails migrations, and Passenger:
+
+```ruby
+require 'capistrano/rvm'
+require 'capistrano/bundler'
+require 'capistrano/rails/migrations'
+require 'capistrano/passenger'
+```
+
+## Maintenance page (planned downtime)
+
+If you need to take the Dashboard offline while the server is still running, serve a static HTML maintenance page and redirect all traffic to it.
+
+**1. Create `/var/www/html/index.html`:**
+
+```html
+<html>
+  <p>Programs &amp; Events Dashboard has been having unexpected problems since 2021-03-16.</p>
+  <p>I'm taking it offline to repair it. It will be back as soon as possible, likely later today.</p>
+  <p>For details and updates, see <a href="https://phabricator.wikimedia.org/T277651">https://phabricator.wikimedia.org/T277651</a>.</p>
+  <p>&nbsp;</p>
+  <p>-Sage Ross (User:Ragesoss), Wiki Education</p>
+  <p>sage@wikiedu.org</p>
+</html>
+```
+
+**2. Add a `.htaccess` file to redirect all requests:**
+
+```apacheconf
+RewriteEngine On
+RewriteBase /
+RewriteCond %{REQUEST_FILENAME} !-f
+RewriteCond %{REQUEST_FILENAME} !-d
+RewriteRule . /index.html [L]
+```
+
+**3. Enable `mod_rewrite` and add a `Directory` stanza to the Apache site conf:**
+
+```apacheconf
+sudo a2enmod rewrite
+```
+
+```apacheconf
+<Directory "/var/www/html">
+  AllowOverride All
+</Directory>
+```
+
+## Recovery procedure
+
+Use this procedure when setting up a replacement production server after a failure:
+
+<Steps>
+  <Step title="Provision a new server">
+    Set up a new production server. The production Apache configuration and a sanitized `application.yml` are checked in to the repository — see `docs/WMFLABS_DEPLOYMENT.md` for detailed instructions.
+  </Step>
+
+  <Step title="Import SSL certificates">
+    Import SSL certificates using `sslmate`.
+  </Step>
+
+  <Step title="Create a new OAuth consumer">
+    Create a new OAuth consumer on [meta.wikimedia.org](https://meta.wikimedia.org) and contact a WMF developer to get it approved quickly. Add the tokens to `config/application.yml`.
+  </Step>
+
+  <Step title="Restore the database">
+    Import the latest database backup. Recent backups are stored on the production server and on `wikiedubackups.globaleducation.eqiad.wmflabs`.
+  </Step>
+</Steps>

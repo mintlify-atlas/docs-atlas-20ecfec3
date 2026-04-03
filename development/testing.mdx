@@ -1,0 +1,122 @@
+---
+title: "Testing"
+description: "How to run and write tests for the Wiki Education Dashboard using RSpec, Capybara, and Jest."
+---
+
+The Dashboard uses a layered testing strategy covering Ruby backend code, browser-based integration flows, and JavaScript frontend components.
+
+| Framework | Purpose |
+|---|---|
+| RSpec | Unit tests — models, controllers, lib classes |
+| Capybara | End-to-end browser integration tests |
+| Jest | Frontend utilities and React components |
+
+## Running tests
+
+### RSpec (Ruby)
+
+```bash
+# Run the full test suite
+rspec
+
+# Run only integration/feature tests
+rspec spec/features
+
+# Run only model tests
+rspec spec/models
+
+# Run only controller tests
+rspec spec/controllers
+
+# Run a specific file
+rspec spec/models/course_spec.rb
+```
+
+<Tip>
+If feature specs fail with unexpected errors, run `yarn build` first. Deprecation warnings in the development JS build can cause feature specs to fail — the production build suppresses them.
+</Tip>
+
+### JavaScript (Jest)
+
+```bash
+# Run the full JS test suite
+yarn test
+
+# Watch mode — re-runs tests on file change
+jest --watch
+```
+
+### Full suite
+
+Run everything — compile assets, then run both test suites:
+
+```bash
+yarn build && rspec && yarn test
+```
+
+## Test coverage
+
+### Ruby coverage
+
+SimpleCov tracks Ruby test coverage. Run the full suite with coverage enabled:
+
+```bash
+COVERAGE=true bundle exec rspec spec/
+```
+
+### JavaScript coverage
+
+Istanbul provides JS coverage for both Jest tests and RSpec feature tests. After running the full suite:
+
+```bash
+yarn coverage
+COVERAGE=true bundle exec rspec spec/
+```
+
+View the report at `http://localhost:3000/js_coverage/index.html` (requires the Rails server to be running).
+
+## Writing tests
+
+All new code should include tests. For new features, prefer RSpec feature specs that cover the full user workflow.
+
+### RSpec feature spec example
+
+```ruby
+# spec/features/course_creation_spec.rb
+describe 'course creation', type: :feature do
+  before do
+    login_as(create(:admin), scope: :user)
+  end
+
+  it 'allows an instructor to create a course' do
+    visit '/course_creator'
+    fill_in 'Course title', with: 'Introduction to Wikipedia'
+    click_button 'Create my course!'
+    expect(page).to have_content('Introduction to Wikipedia')
+  end
+end
+```
+
+### Jest component test example
+
+```js
+// test/components/course_spec.jsx
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import Course from '../../app/assets/javascripts/components/course';
+
+describe('Course component', () => {
+  it('renders the course title', () => {
+    render(<Course title="Introduction to Wikipedia" />);
+    expect(screen.getByText('Introduction to Wikipedia')).toBeInTheDocument();
+  });
+});
+```
+
+## Continuous integration
+
+Tests run automatically on Travis CI for every pull request. The `production` branch deploys automatically to the production server after a successful unit test run (excluding feature tests).
+
+<Note>
+Pull requests must pass both the Ruby suite (`rspec`) and the JavaScript suite (`yarn test`) before they can be merged.
+</Note>

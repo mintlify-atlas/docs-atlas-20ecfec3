@@ -1,0 +1,309 @@
+---
+title: "Analytics Pipeline"
+description: "How the Wiki Education Dashboard collects, aggregates, and stores Wikipedia editing data through scheduled importers and the timeslice architecture."
+---
+
+## Overview
+
+The Dashboard continuously pulls editing activity from Wikimedia's APIs and replica databases and stores aggregated statistics for each course. Rather than persisting a record for every individual wiki revision, the pipeline collects revisions within configurable time windows and writes only the aggregate statistics for each period — a structure called *timeslices*. This keeps the database size manageable while still enabling per-course, per-wiki analytics over long time horizons.
+
+Data flows through three layers:
+
+1. **Scheduled Sidekiq workers** fire on cron schedules and enqueue course-level jobs.
+2. **Importers** call external APIs (WMFLabsTools replica, MediaWiki API, Wikimedia Pageviews API, Lift Wing/ORES) and write records to the database.
+3. **Timeslice managers** aggregate revision records into `CourseWikiTimeslice`, `CourseUserWikiTimeslice`, and `ArticleCourseTimeslice` rows for fast dashboard queries.
+
+---
+
+## Scheduled tasks
+
+Recurring tasks are managed by [sidekiq-cron](https://github.com/ondrejbartas/sidekiq-cron). The schedule is defined in `config/schedule.yml` and loaded in the Sidekiq initializer.
+
+```yaml config/schedule.yml
+# Enqueues courses that are ready for an update into one of several queues
+# depending on expected update duration.
+schedule_course_updates:
+  cron: "*/5 * * * *"   # every 5 minutes
+  class: "ScheduleCourseUpdatesWorker"
+  queue: default
+
+# Pulls revision metadata, runs plagiarism checks, updates article ratings,
+# and generates alerts for all current courses.
+update_constantly:
+  cron: "*/4 * * * *"   # every 4 minutes
+  class: "ConstantUpdateWorker"
+  queue: constant_update
+
+# Long-running daily tasks: view counts, additional metadata, etc.
+update_daily:
+  cron: "30 11 * * *"   # daily at 11:30 UTC
+  class: "DailyUpdateWorker"
+  queue: daily_update
+
+# Assigns surveys and sends notification/reminder emails.
+survey_emails:
+  cron: "15 17 * * 1,2,3,4"   # Mon–Thu at 17:15 UTC
+  class: "SurveyUpdateWorker"
+  queue: constant_update
+
+# Emails admins about open support tickets.
+open_ticket_emails:
+  cron: "0 13,20 * * 1,2,3,4,5"   # weekdays at 13:00 and 20:00 UTC
+  class: "TicketNotificationsWorker"
+  queue: constant_update
+
+# Resets the default campaign at the start of spring and fall semesters.
+update_default_campaign:
+  cron: "1 0 1 1,7 *"   # 1 Jan and 1 Jul at 00:01 UTC
+  class: "DefaultCampaignUpdateWorker"
+  queue: default
+```
+
+### Sidekiq queues
+
+Courses are sorted into queues based on expected update duration so that short updates are never blocked by long ones:
+
+| Queue | Purpose |
+|---|---|
+| `default` | Scheduling jobs and fast administrative tasks |
+| `short_update` | Courses with a short update history |
+| `medium_update` | Typical ongoing courses |
+| `long_update` | High-edit or long-running courses |
+| `constant_update` | Plagiarism checks, rating updates, alert generation |
+| `daily_update` | View count imports and other daily metadata |
+
+---
+
+## Key importers
+
+All importer source files live under `lib/importers/`.
+
+<AccordionGroup>
+  <Accordion title="ArticleImporter">
+    **File:** `lib/importers/article_importer.rb`
+
+    Imports article metadata (title, namespace, MediaWiki page ID) into the local `articles` table. It can resolve articles by MediaWiki page ID or by title.
+
+    ```ruby
+    # Import by page IDs (batched in slices of 40)
+    ArticleImporter.new(wiki, course).import_articles([12345, 67890])
+
+    # Import by titles (batched in slices of 30 to stay within URI limits)
+    ArticleImporter.new(wiki).import_articles_by_title(['Ada Lovelace', 'Grace Hopper'])
+    ```
+
+    Data source: **Replica database** (via `lib/replica.rb`) and **MediaWiki API**.
+  </Accordion>
+
+  <Accordion title="UploadImporter">
+    **File:** `lib/importers/upload_importer.rb`
+
+    Imports files uploaded to Wikimedia Commons by course participants. Records upload counts per user per course.
+
+    Data source: **MediaWiki API** (`Special:ApiSandbox` `list=allimages`).
+  </Accordion>
+
+  <Accordion title="UserImporter">
+    **File:** `lib/importers/user_importer.rb`
+
+    Imports Wikimedia user account data (registration date, edit count, user groups) needed to initialize new course participants.
+
+    Data source: **MediaWiki API**.
+  </Accordion>
+
+  <Accordion title="AverageViewsImporter">
+    **File:** `lib/importers/average_views_importer.rb`
+
+    Updates the average daily view count for articles tracked by active courses. Views are cached to avoid hammering the Pageviews API on every course update.
+
+    Data source: **Wikimedia Pageviews API** (`wikimedia.org/api/rest_v1/metrics/pageviews`).
+  </Accordion>
+
+  <Accordion title="RatingImporter">
+    **File:** `lib/importers/rating_importer.rb`
+
+    Fetches current article quality ratings (stub, start, C, B, GA, FA, etc.) from Wikipedia's talk-page assessment templates and stores them in the `articles` table.
+
+    Invoked by `ConstantUpdate#update_new_article_ratings` during every 4-minute constant update cycle.
+
+    Data source: **MediaWiki API** (`prop=revisions` on talk pages).
+  </Accordion>
+
+  <Accordion title="CategoryImporter">
+    **File:** `lib/importers/category_importer.rb`
+
+    Imports a list of article titles from a specified MediaWiki category. Used to scope a course to all articles in a category.
+
+    Data source: **MediaWiki API** (`list=categorymembers`).
+  </Accordion>
+
+  <Accordion title="PagePileApi">
+    **File:** `lib/pagepile_api.rb`
+
+    Fetches a static snapshot of article titles from a [PagePile](https://pagepile.toolforge.org/) ID or URL. Validates that the PagePile's wiki matches the course wiki before importing.
+
+    ```ruby
+    PagePileApi.new(category).import_titles
+    ```
+
+    Data source: **PagePile Toolforge API**.
+  </Accordion>
+
+  <Accordion title="PetScanApi">
+    **File:** `lib/petscan_api.rb`
+
+    Fetches a dynamic list of article titles from a [PetScan](https://petscan.wmcloud.org/) query ID (PSID). PetScan queries can combine categories, templates, Wikidata properties, and more.
+
+    ```ruby
+    PetScanApi.new(category).import_titles
+    ```
+
+    Data source: **PetScan API** (`petscan.wmcloud.org`).
+  </Accordion>
+
+  <Accordion title="TransclusionImporter">
+    **File:** `lib/importers/transclusion_importer.rb`
+
+    Imports all article titles that transclude (embed) a specified template or page. Useful for scoping courses to articles using a particular infobox or project banner.
+
+    Data source: **MediaWiki API** (`list=embeddedin`).
+  </Accordion>
+
+  <Accordion title="RevisionDataManager">
+    **File:** `lib/revision_data_manager.rb`
+
+    The central coordinator for fetching revision data for a course over a timeslice period. It:
+
+    1. Calls the Replica API to fetch all revisions by course students within the time window.
+    2. Extracts article attributes and imports them via `ArticleImporter`.
+    3. Builds `Revision` records with user and article associations.
+    4. Delegates to `RevisionScoreImporter` for quality scores.
+
+    ```ruby
+    manager = RevisionDataManager.new(wiki, course)
+    revisions = manager.fetch_revision_data_for_course(timeslice_start, timeslice_end)
+    manager.fetch_score_data_for_course(revisions)
+    ```
+
+    Included namespaces for Wikipedia: `0` (article), `2` (user), `118` (draft).
+  </Accordion>
+
+  <Accordion title="RevisionScoreImporter">
+    **File:** `lib/importers/revision_score_importer.rb`
+
+    Fetches article quality scores and reference counts for a batch of revision IDs. Processes revisions in batches of 50 and populates `wp10`, `wp10_previous`, `features`, and `features_previous` fields.
+
+    ```ruby
+    importer = RevisionScoreImporter.new(wiki: wiki, course: course)
+    importer.get_revision_scores(new_revisions)
+    ```
+
+    Data sources: **Lift Wing API** (quality scores), **Reference Counter API** (reference counts).
+  </Accordion>
+
+  <Accordion title="PlagiabotImporter">
+    **File:** `lib/importers/plagiabot_importer.rb`
+
+    Checks recent revisions for suspected plagiarism using the CopyPatrol / ruby-suspected-plagiarism API. When a match is found, an alert is generated and sent to content experts.
+
+    Invoked by `ConstantUpdate#update_revisions_and_articles`.
+
+    Data source: **Suspected Plagiarism API** (`ruby-suspected-plagiarism.toolforge.org`).
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Data sources
+
+<CardGroup cols={2}>
+  <Card title="WMFLabsTools Replica" icon="database">
+    PHP endpoints on Toolforge (`replica-revision-tools.wmcloud.org`) that query Wikimedia replica databases. Used for bulk revision fetches, article existence checks, and user contribution lookups. May have replication lag relative to live MediaWiki.
+  </Card>
+  <Card title="MediaWiki API" icon="globe">
+    The canonical Wikimedia API (`/w/api.php`) used when up-to-date data is required: upload metadata, user info, article titles by category or transclusion, and article talk-page ratings.
+  </Card>
+  <Card title="Wikimedia Pageviews API" icon="chart-line">
+    REST API at `wikimedia.org/api/rest_v1/metrics/pageviews` used by `AverageViewsImporter` to fetch daily article view counts.
+  </Card>
+  <Card title="Lift Wing / ORES" icon="brain">
+    Wikimedia's machine-learning scoring API. Used by `RevisionScoreImporter` to obtain `wp10` article quality predictions for each revision and its parent, enabling before/after quality comparison.
+  </Card>
+  <Card title="Reference Counter API" icon="list">
+    Toolforge API (`reference-counter.toolforge.org`) that returns the number of references in a given revision. Used alongside Lift Wing in `RevisionScoreImporter`. Does not support Wikidata.
+  </Card>
+  <Card title="PetScan / PagePile" icon="filter">
+    Article scoping services. PetScan provides dynamic query-based article lists; PagePile provides static snapshots. Both are called during course setup and article-list refresh.
+  </Card>
+</CardGroup>
+
+---
+
+## Timeslice architecture
+
+The timeslice system was introduced as part of a data re-architecture to avoid storing millions of individual revision rows.
+
+<Steps>
+  <Step title="Timeslices are created when a course is enrolled">
+    When a wiki is associated with a course, `TimesliceManager#create_timeslices_for_new_course_wiki_records` generates empty `CourseWikiTimeslice` records spanning the course duration. The default duration per timeslice is controlled by the `TIMESLICE_DURATION` environment variable (default: `86400` seconds / 1 day).
+  </Step>
+  <Step title="ScheduleCourseUpdates enqueues courses">
+    Every 5 minutes, `ScheduleCourseUpdatesWorker` calls `ScheduleCourseUpdates`, which finds all courses `ready_for_update` and places each into the appropriate Sidekiq queue (`short_update`, `medium_update`, or `long_update`) based on expected update duration.
+  </Step>
+  <Step title="CourseDataUpdateWorker processes each course">
+    The worker calls `RevisionDataManager` for each wiki associated with the course, passing the timeslice start and end times. Revision data is fetched and article records are upserted.
+  </Step>
+  <Step title="Scores are fetched separately">
+    After revisions are collected, `RevisionScoreImporter` fetches quality scores from Lift Wing and reference counts in batches of 50, then writes `wp10` and `features` back to the revision records.
+  </Step>
+  <Step title="Timeslice aggregates are written">
+    `TimesliceManager` rolls up revision-level data into `ArticleCourseTimeslice`, `CourseUserWikiTimeslice`, and `CourseWikiTimeslice` rows, which drive the statistics shown on the Dashboard UI.
+  </Step>
+</Steps>
+
+### Timeslice duration
+
+The timeslice duration can be configured globally or per-wiki per-course via the `flags` column on `Course`:
+
+```ruby
+# Global default (in seconds), set via application.yml / environment variable
+TIMESLICE_DURATION: '86400'   # 1 day
+
+# Per-course, per-wiki override stored in course.flags[:timeslice_duration]
+{
+  timeslice_duration: {
+    'en.wikipedia.org': 43200,   # 12 hours for this wiki
+    default: 86400
+  }
+}
+```
+
+---
+
+## Triggering a manual course update
+
+To force an immediate data refresh for a specific course from a Rails console:
+
+```ruby
+# Find the course by slug
+course = Course.find_by(slug: 'MyOrg/My_Course_(Spring_2025)')
+
+# Enqueue a full update into the long queue
+CourseDataUpdateWorker.update_course(course_id: course.id, queue: 'long_update')
+```
+
+To run a constant update cycle immediately (plagiarism checks, rating updates, alerts):
+
+```ruby
+ConstantUpdate.new
+```
+
+To run a daily update immediately:
+
+```ruby
+DailyUpdate.new
+```
+
+<Note>
+  Updates respect the `updates_paused?` flag. If updates are paused system-wide, manually constructed update objects will return early without doing work. Check `UpdateLogger` or the Sidekiq web UI to confirm jobs are processing.
+</Note>

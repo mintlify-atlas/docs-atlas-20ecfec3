@@ -1,0 +1,108 @@
+{
+  "projectType": "saas",
+  "projectName": "Wiki Education Dashboard",
+  "projectDescription": "A full-stack web application that supports Wikipedia education assignments, edit-a-thons, and other editing programs by providing course management, editing analytics, and training tools for instructors, students, and community organizers.",
+  "theme": "almond",
+  "primaryColor": "#949494",
+  "lightColor": "#2b2b2b",
+  "darkColor": "#bebebe",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "docker-setup"
+            ]
+          },
+          {
+            "group": "Core Features",
+            "pages": [
+              "features/courses-and-programs",
+              "features/campaigns",
+              "features/training-modules",
+              "features/article-finder",
+              "features/assignment-wizard"
+            ]
+          },
+          {
+            "group": "User Guide",
+            "pages": [
+              "guide/user-roles",
+              "guide/authentication",
+              "guide/internationalization"
+            ]
+          },
+          {
+            "group": "Development",
+            "pages": [
+              "development/frontend",
+              "development/testing",
+              "development/contributing"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/deployment",
+              "operations/admin-guide",
+              "operations/troubleshooting"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "Reference",
+        "groups": [
+          {
+            "group": "Analytics & Data",
+            "pages": [
+              "reference/analytics-pipeline",
+              "reference/tools-and-integrations"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "reference/configuration",
+              "reference/multi-wiki"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Course and program creation with Wikipedia OAuth authentication",
+    "Real-time editing analytics for Wikipedia articles and revisions",
+    "Automated data imports via Wikimedia APIs and Toolforge tools",
+    "Training module system for Wikipedia editing skills",
+    "Campaign management for coordinating multiple courses",
+    "Article Finder tool for selecting Wikipedia articles to improve",
+    "Assignment Wizard for structured course timeline creation",
+    "Multi-wiki support across Wikipedia, Wikidata, and other Wikimedia projects",
+    "Background job processing with Sidekiq for data updates",
+    "Admin tools, surveys, and user role management"
+  ],
+  "publicApiSurface": [
+    "GET /courses/:slug/course.json",
+    "GET /courses/:slug/articles.json",
+    "GET /courses/:slug/users.json",
+    "GET /courses/:slug/assignments.json",
+    "GET /campaigns/:slug.json",
+    "GET /campaigns/statistics.json",
+    "GET /campaigns/featured_campaigns",
+    "GET /analytics",
+    "POST /analytics",
+    "GET /training_modules",
+    "GET /training_module",
+    "GET /articles/article_data",
+    "GET /articles/details",
+    "GET /user_stats",
+    "GET /revision_analytics/recent_uploads"
+  ]
+}

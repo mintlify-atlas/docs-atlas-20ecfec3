@@ -1,0 +1,275 @@
+---
+title: "Multi-Wiki Support"
+description: "How the Dashboard tracks articles and revisions across multiple Wikimedia projects and language editions simultaneously."
+---
+
+## Overview
+
+The Dashboard was originally written for English Wikipedia. In February 2016, multi-wiki support was introduced to allow courses to track editing activity across any of the [Wikimedia project wikis](https://meta.wikimedia.org/wiki/Wikimedia_wikis#Core_projects). The change decoupled local database primary keys from MediaWiki page IDs, added a `wikis` table, and associated all on-wiki entities (articles, assignments, revisions) with a specific `Wiki` record.
+
+---
+
+## Supported projects
+
+The `Wiki` model (`app/models/wiki.rb`) validates the `project` field against a fixed list:
+
+```ruby
+PROJECTS = %w[
+  wikipedia
+  wikibooks
+  wikidata
+  wikimedia
+  wikinews
+  wikiquote
+  wikisource
+  wikiversity
+  wikivoyage
+  wiktionary
+].freeze
+```
+
+### Multilingual projects
+
+Two projects do not use a language code in their domain — they have a single global instance:
+
+```ruby
+MULTILINGUAL_PROJECTS = {
+  'wikidata' => 'www.wikidata.org',
+  'wikisource' => 'wikisource.org'   # multilingual Wikisource
+}.freeze
+```
+
+For these projects, the `language` field on the `Wiki` record is set to `nil`. Language-specific Wikisource editions (e.g., `fr.wikisource.org`) use a language code as normal.
+
+Special `wikimedia` sub-projects that accept a language code:
+
+| Language value | Domain |
+|---|---|
+| `commons` | `commons.wikimedia.org` |
+| `meta` | `meta.wikimedia.org` |
+| `incubator` | `incubator.wikimedia.org` |
+
+---
+
+## Supported languages
+
+The `Wiki` model maintains a comprehensive list of valid language codes (`LANGUAGES`), updated periodically from the [Wikimedia Incubator news](https://incubator.wikimedia.org/wiki/Incubator:News). The list covers several hundred languages including codes with hyphens (e.g., `be-tarask`, `zh-min-nan`, `nds-nl`).
+
+```ruby
+validates_inclusion_of :language, in: LANGUAGES + [nil]
+```
+
+`nil` is valid for the two multilingual projects (Wikidata and multilingual Wikisource).
+
+---
+
+## Wiki record structure
+
+Each unique language/project combination is stored as a single row in the `wikis` table:
+
+```
+wikis
+├── id       :integer   (local primary key)
+├── language :string    (e.g., "en", "fr", nil for multilingual)
+└── project  :string    (e.g., "wikipedia", "wikidata")
+```
+
+All on-wiki entities link back to their `Wiki` record:
+
+- `articles.wiki_id`
+- `assignments.wiki_id`
+- `revisions.wiki_id`
+- `courses_wikis` join table (many-to-many between courses and wikis)
+- `course_user_wiki_timeslices.wiki_id`
+
+This means a single course can track editing activity across multiple wikis simultaneously — each wiki gets its own set of timeslices.
+
+---
+
+## Namespace configuration
+
+Each project type has a defined set of tracked namespaces. The `PROJECTS_NAMESPACES` constant in `Wiki` determines which MediaWiki namespaces the Dashboard monitors:
+
+```ruby
+PROJECTS_NAMESPACES = {
+  wikipedia:   [0, 2, 4, 6, 10, 12, 14, 118],
+  wikibooks:   [0, 2, 4, 6, 8, 10, 12, 14, 108, 102, 110],
+  wikidata:    [0, 2, 4, 6, 8, 10, 12, 14, 146],
+  wikimedia:   [0, 2, 4, 6, 8, 10, 12, 14],
+  wikinews:    [0, 2, 4, 6, 8, 10, 12, 14],
+  wikiquote:   [0, 2, 4, 6, 8, 10, 12, 14],
+  wikisource:  [0, 2, 4, 6, 8, 10, 12, 14, 100, 102, 104, 106],
+  wikiversity: [0, 2, 4, 6, 8, 10, 12, 14, 100, 102, 106],
+  wikivoyage:  [0, 2, 4, 6, 8, 10, 12, 14],
+  wiktionary:  [0, 2, 4, 6, 8, 10, 12, 14, 100, 106]
+}.freeze
+```
+
+Common namespace IDs:
+
+| ID | Name |
+|---|---|
+| 0 | Main (article) |
+| 2 | User |
+| 4 | Project (Wikipedia:) |
+| 6 | File |
+| 10 | Template |
+| 12 | Help |
+| 14 | Category |
+| 118 | Draft (Wikipedia only) |
+| 146 | Lexeme (Wikidata only) |
+
+The `RevisionDataManager` uses a subset of these for Wikipedia: namespaces `0`, `2`, and `118` (main, user, and draft):
+
+```ruby
+INCLUDED_NAMESPACES = [0, 2, 118].freeze
+```
+
+---
+
+## How multi-wiki tracking works in a course
+
+<Steps>
+  <Step title="Course is created with a home wiki">
+    When a course is created, a home wiki is assigned based on the `wiki_language` configuration value and the `wikipedia` project. This can be overridden by the instructor during course setup.
+
+    ```ruby
+    # Fallback when no explicit home wiki is set
+    Wiki.default_wiki
+    # => Wiki.get_or_create(language: ENV['wiki_language'], project: 'wikipedia')
+    ```
+  </Step>
+  <Step title="Additional wikis are added to the course">
+    Instructors can add more wikis to a course via the course creation wizard. Each additional wiki is linked through the `courses_wikis` join table. The `TimesliceManager` then creates `CourseWikiTimeslice` records for the new wiki spanning the entire course duration.
+  </Step>
+  <Step title="Articles are scoped per wiki">
+    Article assignments, tracked articles (via CategoryImporter, PagePileApi, PetScanApi, TransclusionImporter), and revision data are all associated with a specific `Wiki` record. This means the same article title can appear in multiple wikis independently.
+  </Step>
+  <Step title="Revisions are fetched per wiki">
+    The update pipeline runs `RevisionDataManager` once per wiki associated with a course. Each call queries the appropriate replica database for that wiki's domain and fetches only revisions in that wiki's tracked namespaces.
+  </Step>
+  <Step title="Statistics are aggregated per wiki">
+    Timeslices (`CourseWikiTimeslice`, `CourseUserWikiTimeslice`, `ArticleCourseTimeslice`) are wiki-scoped. The Dashboard UI aggregates across all wikis when computing course-level totals (words added, articles edited, etc.).
+  </Step>
+</Steps>
+
+---
+
+## Wiki domain and API URL
+
+The `Wiki` model derives the domain and API URL from the language/project combination:
+
+```ruby
+# For language-specific wikis:
+wiki.domain    # => "fr.wikipedia.org"
+wiki.base_url  # => "https://fr.wikipedia.org"
+wiki.api_url   # => "https://fr.wikipedia.org/w/api.php"
+
+# For multilingual projects (language is nil):
+wiki.domain    # => "www.wikidata.org"
+wiki.base_url  # => "https://www.wikidata.org"
+wiki.api_url   # => "https://www.wikidata.org/w/api.php"
+```
+
+---
+
+## Enabling wiki edits per domain
+
+On-wiki edits (posting course pages, updating participant lists) must be explicitly enabled per wiki domain in `config/application.yml`:
+
+```yaml
+# Enable edits for English Wikipedia
+edit_en.wikipedia.org: "true"
+
+# Enable edits for French Wikipedia
+edit_fr.wikipedia.org: "true"
+
+# Enable edits for Wikidata
+edit_www.wikidata.org: "true"
+```
+
+The `Wiki#edits_enabled?` method checks for this environment variable:
+
+```ruby
+def edits_enabled?
+  ENV["edit_#{domain}"] == 'true'
+end
+```
+
+If `disable_wiki_output: 'true'` is set globally, no wiki edits are attempted regardless of per-domain settings.
+
+---
+
+## Adding a new wiki record
+
+Wiki records are created on demand via `Wiki.get_or_create`. The method validates that the wiki actually exists by querying the MediaWiki API `meta=siteinfo` endpoint and comparing the returned server name against the expected domain:
+
+```ruby
+Wiki.get_or_create(language: 'ja', project: 'wikipedia')
+# => #<Wiki id: 42, language: "ja", project: "wikipedia">
+```
+
+If the wiki does not exist or the domain does not match, an `InvalidWikiError` is raised and the record is not created.
+
+---
+
+## Wikidata-specific behaviour
+
+Wikidata tracking uses the `WikidataDiffAnalyzer` gem instead of the standard `wp10` quality scoring pipeline. Because Wikidata uses a structured claim/reference model rather than wikitext, the Dashboard tracks different statistics:
+
+- Claims added / removed / changed
+- References added / removed / changed
+- Labels, descriptions, and aliases added / removed / changed
+- Sitelinks added / removed / changed
+
+See [Tools & Integrations → WikidataDiffAnalyzer](/reference/tools-and-integrations#wikidatadiffanalyzer-gem) for implementation details.
+
+<Note>
+  The Reference Counter API does not support Wikidata. Reference statistics for Wikidata are derived exclusively from the WikidataDiffAnalyzer gem.
+</Note>
+
+---
+
+## Commons-specific behaviour
+
+Wikimedia Commons (`commons.wikimedia.org`) tracks file uploads rather than article edits. The `UploadImporter` (`lib/importers/upload_importer.rb`) is used for Commons courses, fetching uploaded files via the MediaWiki API.
+
+The `CommonsWiki` and `MetaWiki` model classes in `app/models/wikis/` provide pre-configured `Wiki`-like objects for use in code that targets these specific wikis without needing to look them up from the database:
+
+```ruby
+# app/models/wikis/commons_wiki.rb
+# app/models/wikis/meta_wiki.rb
+```
+
+---
+
+## Schema overview
+
+```
+wikis
+├── id
+├── language   (nil for Wikidata, multilingual Wikisource, etc.)
+└── project
+
+articles
+├── id
+├── mw_page_id   ← MediaWiki page ID (decoupled from local id)
+├── wiki_id      ← FK to wikis
+└── ...
+
+revisions
+├── id
+├── wiki_id
+└── ...
+
+courses_wikis
+├── course_id
+└── wiki_id
+
+course_wiki_timeslices
+├── course_id
+├── wiki_id
+└── ...
+```
+
+The key architectural decision is that `articles.id` (local primary key) and `articles.mw_page_id` (MediaWiki page ID) are separate columns. Before multi-wiki support, they were kept in sync; after the migration they are fully independent, allowing the same MediaWiki page ID to appear under different wikis without collision.

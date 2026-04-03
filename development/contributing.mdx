@@ -1,0 +1,123 @@
+---
+title: "Contributing"
+description: "How to contribute to the Wiki Education Dashboard — finding issues, writing code, and opening pull requests."
+---
+
+The Dashboard welcomes contributions of all kinds. The main collaboration venue is Slack — email sage@wikiedu.org to request an invite.
+
+## Finding work
+
+Browse GitHub issues by label to find something to work on:
+
+<CardGroup cols={2}>
+  <Card title="Newcomer friendly" icon="hand-wave" href="https://github.com/WikiEducationFoundation/WikiEduDashboard/issues?q=is%3Aissue+is%3Aopen+label%3A%22newcomer+friendly%22">
+    Good first issues ranging from simple to moderately complex.
+  </Card>
+  <Card title="Bugs" icon="bug" href="https://github.com/WikiEducationFoundation/WikiEduDashboard/issues?q=is%3Aissue+is%3Aopen+label%3Abug">
+    Confirmed bugs that need fixing.
+  </Card>
+  <Card title="Enhancements" icon="sparkles" href="https://github.com/WikiEducationFoundation/WikiEduDashboard/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement">
+    User-facing improvements to existing functionality.
+  </Card>
+  <Card title="Code quality" icon="code" href="https://github.com/WikiEducationFoundation/WikiEduDashboard/issues?q=is%3Aissue+is%3Aopen+label%3A%22code+quality%22">
+    Developer-focused improvements to the codebase.
+  </Card>
+</CardGroup>
+
+Work on one issue at a time. Leave a comment on the issue before starting so others know it's being worked on.
+
+## Development workflow
+
+<Steps>
+  <Step title="Set up your environment">
+    Follow the [quickstart guide](/quickstart) to get the Dashboard running locally.
+  </Step>
+  <Step title="Create a branch">
+    Branch from `master` for each issue. Use a descriptive branch name:
+    ```bash
+    git checkout -b fix-course-enrollment-error
+    ```
+  </Step>
+  <Step title="Make your changes">
+    Write code, add tests, and follow the code style guidelines below.
+  </Step>
+  <Step title="Run the test suite">
+    Ensure both test suites pass before opening a PR:
+    ```bash
+    yarn build && rspec && yarn test
+    ```
+  </Step>
+  <Step title="Open a pull request">
+    Push your branch and open a PR on GitHub following the PR format below.
+  </Step>
+</Steps>
+
+## Code style
+
+### Ruby
+
+The project follows the [Ruby Style Guide](https://github.com/bbatsov/ruby-style-guide). Rubocop enforces this automatically:
+
+```bash
+# Check your changes
+bundle exec rubocop
+
+# Auto-correct safe offenses
+bundle exec rubocop -a
+```
+
+Install the Rubocop editor integration for your IDE to catch issues as you type.
+
+### JavaScript / JSX
+
+All `.js` and `.jsx` files must pass ESLint:
+
+```bash
+yarn lint
+```
+
+### Templates
+
+Server-rendered templates use Haml. Stylesheets use Stylus.
+
+## Pull request format
+
+### Before opening a PR
+
+- Rebase onto the latest `master` and resolve any conflicts
+- Confirm only relevant files are changed — no schema drift, no lock file noise
+- If you have many commits, squash them into logical units
+- Update `package.json`/`Gemfile` lock files if you added dependencies
+
+### PR checklist
+
+- [ ] Title clearly describes the change
+- [ ] References the issue number (e.g. `Fixes #1234`)
+- [ ] Marked as draft if not ready to merge
+- [ ] Includes before/after screenshots for UI changes
+- [ ] New tests added for new functionality
+- [ ] Both test suites pass
+
+### Schema changes
+
+If your changes modify database models:
+
+1. Keep each migration isolated — one column change per migration
+2. Separate schema migrations from data migrations
+3. Regenerate the entity-relationship diagram:
+   ```bash
+   rake erd orientation=vertical
+   annotate
+   ```
+4. Ensure `schema.rb` only reflects your new migrations
+
+## After opening a PR
+
+- Travis CI runs within ~30 minutes. Fix any failures before asking for review.
+- If you don't hear back in a day or two, ping a reviewer on Slack.
+- Mark the PR as draft if you need to make further changes after review.
+- Keep screenshots and descriptions up to date as you iterate.
+
+<Tip>
+Check with the maintainers via Slack before opening more than one PR at a time — the project prefers focused, reviewable contributions over large batches of changes.
+</Tip>

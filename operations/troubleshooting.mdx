@@ -1,0 +1,234 @@
+---
+title: "Troubleshooting"
+description: "Solutions to common setup, development environment, and integration test issues for the Wiki Education Dashboard."
+---
+
+This page covers common errors encountered when setting up or running the Dashboard locally. For production and operational issues, see the [admin guide](/operations/admin-guide).
+
+## Ruby installation
+
+<AccordionGroup>
+  <Accordion title="macOS — Ruby installation fails">
+    Install [Homebrew](https://brew.sh) first, then use `rvm` or `rbenv` to install Ruby.
+
+    If you encounter errors during installation, run:
+
+    ```bash
+    brew doctor
+    ```
+
+    Follow any advice `brew doctor` outputs before retrying the Ruby installation.
+  </Accordion>
+
+  <Accordion title="Windows — Setting up a development environment">
+    Use WSL2 for your development environment. Verify that you have WSL version 2 enabled, then use `rvm` or `rbenv` from within WSL2 to install Ruby.
+  </Accordion>
+
+  <Accordion title="Linux — Ruby installation">
+    Use `rvm` or `rbenv` to install Ruby. Use node v14 or newer to avoid errors.
+  </Accordion>
+</AccordionGroup>
+
+## Common setup errors
+
+<AccordionGroup>
+  <Accordion title="Most integration tests fail with an exception (Qt / capybara-webkit)">
+    This is usually caused by an improperly installed or linked version of Qt, particularly on macOS.
+
+    Follow the [capybara-webkit Qt installation guide](https://github.com/thoughtbot/capybara-webkit/wiki/Installing-Qt-and-compiling-capybara-webkit#video-playback-mp4-on-osx-requires-qt-5) for your platform.
+  </Accordion>
+
+  <Accordion title="EACCES: permission denied, open '/home/username/.babel.json'">
+    Babel does not have write access to your home directory. Disable the Babel cache when running the dev server:
+
+    ```bash
+    BABEL_DISABLE_CACHE=1 yarn start
+    ```
+  </Accordion>
+
+  <Accordion title="sh: 1: node: not found">
+    On Ubuntu 16.04, Node.js is not symlinked as `node`. Create the symlink:
+
+    ```bash
+    sudo ln -s /usr/bin/nodejs /usr/bin/node
+    ```
+  </Accordion>
+
+  <Accordion title="Gem::Ext::BuildError: Failed to build gem native extension (missing header files)">
+    Required C header files are not installed. Install the Ruby development headers:
+
+    ```bash
+    sudo apt-get install ruby2.3-dev
+    ```
+  </Accordion>
+
+  <Accordion title="Sorry, you can't use Pry without Readline or a compatible library">
+    Add `rb-readline` to your `Gemfile` in the development group:
+
+    ```ruby
+    group :development do
+      gem 'rb-readline'
+    end
+    ```
+  </Accordion>
+
+  <Accordion title="ERROR: There are no scenarios; must have at least one (yarn conflict)">
+    Your system has `cmdtest` installed, which provides a conflicting `yarn` binary.
+
+    ```bash
+    sudo apt remove cmdtest
+    sudo npm -g install yarn
+    ```
+
+    Then retry your `yarn` command.
+  </Accordion>
+
+  <Accordion title="MySQL setup must come before installing bundler">
+    Complete the MySQL/MariaDB setup steps before running `bundle install`. The `mysql2` gem requires the MariaDB client libraries to be present when it builds its native extension.
+  </Accordion>
+</AccordionGroup>
+
+## MySQL / MariaDB setup
+
+<AccordionGroup>
+  <Accordion title="Cannot start the MySQL command line with 'sudo mysql' (Debian)">
+    The default root password is blank on Debian. Set a password and create the required databases:
+
+    ```bash
+    mysql -u root -p
+    ```
+
+    ```sql
+    SET PASSWORD FOR 'root'@'localhost' = PASSWORD('mypassword');
+    CREATE DATABASE dashboard DEFAULT CHARACTER SET utf8 DEFAULT COLLATE utf8_general_ci;
+    CREATE DATABASE dashboard_testing DEFAULT CHARACTER SET utf8 DEFAULT COLLATE utf8_general_ci;
+    exit
+    ```
+
+    Update `config/database.yml` to include your password:
+
+    ```yaml
+    password: "mypassword"
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Redis
+
+<AccordionGroup>
+  <Accordion title="Check if Redis is running">
+    To verify Redis is running as a daemon on Linux:
+
+    ```bash
+    ps aux | grep redis-server
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## WSL-specific issues
+
+<Note>
+For best performance with rspec in WSL, always clone the repository into the Linux filesystem, not the Windows partition. If the repo path starts with `/mnt/`, it is in the Windows partition and tests will run significantly slower. See the [Microsoft WSL filesystems documentation](https://learn.microsoft.com/en-us/windows/wsl/filesystems) for how to move files into the Linux filesystem.
+</Note>
+
+<AccordionGroup>
+  <Accordion title="Dependency install errors (redis-server, mariadb-server, rvm, nodejs, etc.)">
+    If installing all dependencies in one command fails:
+
+    ```bash
+    sudo apt-get install -y redis-server mariadb-server libmariadb-dev rvm nodejs npm pandoc
+    ```
+
+    Install packages one at a time to identify which one is causing the problem.
+  </Accordion>
+
+  <Accordion title="mariadb-server: unmet dependencies">
+    **Error**: `mariadb-server : Depends: mariadb-server-10.4 (>= 1:10.4.8+maria~disco) but it is not going to be installed`
+
+    Use `aptitude` instead of `apt-get`:
+
+    ```bash
+    sudo aptitude install mariadb-server
+    ```
+
+    When prompted with a solution, type `n` to reject it. Aptitude will propose a different resolution — type `y` to accept. Reopen the terminal and verify you can start the MariaDB server.
+  </Accordion>
+
+  <Accordion title="npm: unmet dependencies">
+    Use `aptitude` to resolve npm dependency conflicts:
+
+    ```bash
+    sudo apt-get install aptitude
+    sudo aptitude install npm
+    ```
+  </Accordion>
+
+  <Accordion title="rvm install: cannot create directory — Permission denied">
+    Fix RVM permissions:
+
+    ```bash
+    rvm fix-permissions system
+    rvm fix-permissions user
+    ```
+  </Accordion>
+
+  <Accordion title="usermod: group 'rvm' does not exist">
+    Create the `rvm` group before retrying:
+
+    ```bash
+    sudo groupadd rvm
+    ```
+  </Accordion>
+</AccordionGroup>
+
+## Selenium / ChromeDriver issues
+
+<AccordionGroup>
+  <Accordion title="NoSuchDriverError on ARM64 Ubuntu (Apple Silicon / UTM)">
+    **Error**: `Selenium::WebDriver::Error::NoSuchDriverError: Unable to obtain chromedriver using Selenium Manager`
+
+    Selenium Manager does not support the ARM64 architecture and cannot automatically locate a compatible ChromeDriver binary.
+
+    **Fix**:
+
+    1. Manually install Chromium and ChromeDriver:
+
+       ```bash
+       sudo apt install chromium-browser chromium-chromedriver
+       ```
+
+    2. Open `spec/rails_helper.rb` and add the following line just above the `Capybara.register_driver :selenium do |app|` block to specify the ChromeDriver path:
+
+       ```ruby
+       Selenium::WebDriver::Chrome::Service.driver_path = '/usr/bin/chromedriver'
+       ```
+
+    <Warning>
+    Do not commit this change to git — it is specific to your local environment.
+    </Warning>
+  </Accordion>
+</AccordionGroup>
+
+## Production deployment issues
+
+<AccordionGroup>
+  <Accordion title="rails c -e production fails from /current deployment directory">
+    Install binstubs first:
+
+    ```bash
+    bundle install --binstubs
+    ```
+
+    Then use `bin/rails c -e production` instead of `rails c -e production`.
+  </Accordion>
+
+  <Accordion title="Capistrano cannot restart Sidekiq (deploying user lacks passwordless sudo)">
+    Edit `/etc/sudoers` on the target server and add:
+
+    ```
+    deploying_user ALL=(ALL) NOPASSWD: ALL
+    ```
+
+    Replace `deploying_user` with the actual username Capistrano deploys as.
+  </Accordion>
+</AccordionGroup>

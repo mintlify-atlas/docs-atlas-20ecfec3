@@ -1,0 +1,186 @@
+---
+title: "Campaigns"
+description: "Group courses into campaigns to aggregate statistics, manage organizers, and track impact across multiple courses."
+---
+
+A **campaign** is a named collection of courses or programs. Campaigns let administrators and organizers aggregate editing statistics, track participation, and manage groups of related courses — for example, all courses in a given academic term, a thematic editing initiative, or a regional event series.
+
+## How campaigns work
+
+Every course on the dashboard can belong to one or more campaigns. Adding a course to a campaign is also how that course gets **approved** on the Wiki Education Dashboard. A course with no campaign association is considered unapproved and students cannot enroll.
+
+Campaigns expose aggregate data across all their member courses:
+
+- Total articles edited and created
+- Total characters added
+- Total Wikipedia page views generated
+- Number of students and instructors
+- Training completion rates
+
+## Creating a campaign
+
+<Note>
+  Creating a campaign requires admin permissions on the Wiki Education Dashboard. On the Programs & Events Dashboard, campaign creation may be open to any signed-in user depending on the `open_course_creation` setting.
+</Note>
+
+<Steps>
+  <Step title="Go to the campaigns list">
+    Navigate to `/campaigns`. Click the **Create campaign** button (or add `?create=true` to the URL).
+  </Step>
+  <Step title="Fill in the campaign details">
+    | Field | Description |
+    |-------|-------------|
+    | **Title** | A unique, human-readable name for the campaign |
+    | **Slug** | Auto-generated from the title; used in URLs (e.g., `fall_2026`) |
+    | **Description** | Displayed on the campaign overview page |
+    | **Template description** | Default description pre-filled when instructors create courses in this campaign |
+    | **Start date** | Optional start date for the campaign |
+    | **End date** | Optional end date for the campaign |
+    | **Default course type** | Optional: sets the course type for new courses created under this campaign. Allowed values: `Editathon`, `BasicCourse`, `ArticleScopedProgram` |
+    | **Default passcode** | Optional: sets a shared passcode for all courses in the campaign. Use `custom` to specify a unique value |
+  </Step>
+  <Step title="Save the campaign">
+    Click **Create campaign**. You are redirected to the campaign overview page and automatically assigned as an organizer.
+  </Step>
+</Steps>
+
+## Campaign views
+
+Each campaign has four main views accessible from the campaign navigation:
+
+<Tabs>
+  <Tab title="Overview">
+    The overview page shows the campaign's aggregate statistics and description. Organizers and admins see an **Edit** button to update campaign details.
+
+    Navigate to: `/campaigns/:slug/overview`
+  </Tab>
+  <Tab title="Programs">
+    Lists all courses in the campaign with sortable columns for revision count, character sum, article count, references added, and page views.
+
+    You can filter courses by a search term using the `courses_query` parameter:
+
+    ```
+    /campaigns/:slug/programs?courses_query=biology
+    ```
+
+    Navigate to: `/campaigns/:slug/programs`
+  </Tab>
+  <Tab title="Articles">
+    Shows all Wikipedia articles edited across all courses in the campaign, sorted by characters added by default.
+
+    Navigate to: `/campaigns/:slug/articles`
+  </Tab>
+  <Tab title="Users">
+    Shows all students enrolled across all courses in the campaign, sorted by revision count.
+
+    Navigate to: `/campaigns/:slug/users`
+  </Tab>
+</Tabs>
+
+## Organizer roles
+
+Campaigns have **organizers** — users who have write access to the campaign without needing full admin permissions. Organizers can:
+
+- Edit the campaign title, description, dates, and default settings
+- Add or remove other organizers
+- Remove courses from the campaign
+
+### Adding an organizer
+
+<Steps>
+  <Step title="Go to the campaign overview">
+    Navigate to `/campaigns/:slug/overview`.
+  </Step>
+  <Step title="Add the organizer">
+    In the organizers section, enter the Wikipedia username of the user you want to add. The user must already have a Dashboard account.
+
+    This sends a `PUT` request to `/campaigns/:slug/add_organizer`.
+  </Step>
+</Steps>
+
+### Removing an organizer
+
+From the campaign overview, click the remove button next to an organizer's name. This sends a `PUT` request to `/campaigns/:slug/remove_organizer`.
+
+## Managing courses in a campaign
+
+### Adding a course
+
+An admin adds a course to a campaign from the course's **Edit Details** panel by clicking the **+** button next to the Campaigns section and selecting the campaign by title.
+
+This sends a `POST` request to `/courses/:id/campaign` with the campaign title.
+
+### Removing a course
+
+Organizers and admins can remove a course from a campaign:
+
+- From the campaign programs view, use the remove control next to a course.
+- This sends a `PUT` request to `/campaigns/:slug/remove_course`.
+
+Alternatively, from within a course page:
+
+```bash
+DELETE /courses/:slug/delete_from_campaign
+```
+
+## Campaign statistics API
+
+```bash
+GET /campaigns/statistics.json
+```
+
+Returns statistics for all campaigns. Two optional query parameters are available:
+
+| Parameter | Description |
+|-----------|-------------|
+| `user_only=true` | Return only campaigns the current user belongs to |
+| `newest=true` | Limit results to the 10 most recently created campaigns |
+
+```bash
+GET /campaigns/:slug.json
+```
+
+Returns the full data for a single campaign, including course list and aggregate counts.
+
+### CSV reports
+
+Campaign-level CSV exports are available for organizers and admins:
+
+```bash
+GET /campaigns/:slug/students       # CSV of all students
+GET /campaigns/:slug/instructors    # CSV of all instructors
+GET /campaigns/:slug/courses        # CSV of all courses
+GET /campaigns/:slug/articles_csv   # CSV of all edited articles
+GET /campaigns/:slug/wikidata       # CSV of Wikidata edits
+```
+
+## Featured campaigns
+
+Admins can designate campaigns as **featured** from the settings page (`/settings/default_campaign`). Featured campaigns are returned by:
+
+```bash
+GET /campaigns/featured_campaigns
+```
+
+This returns a JSON array of `{ slug, title }` objects for all featured campaigns.
+
+## Refreshing campaign statistics
+
+Campaign statistics are cached. To force a cache refresh, an organizer or admin can navigate to:
+
+```bash
+GET /campaigns/:slug/refresh
+```
+
+This clears the course sums cache and redirects back to the campaign overview.
+
+## Current term shortcut
+
+The current default campaign is accessible via:
+
+```bash
+GET /current_term
+GET /current_term/:subpage
+```
+
+This redirects to `/campaigns/:default_campaign_slug/:subpage`.

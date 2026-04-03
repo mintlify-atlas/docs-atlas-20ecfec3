@@ -1,0 +1,160 @@
+---
+title: "User Roles"
+description: "An overview of the permission levels, course roles, and special positions available in the Wiki Education Dashboard."
+---
+
+The Dashboard uses a layered permissions model. Every user has a **global permissions level** stored on their account, and additionally a **course-level role** for each course they belong to.
+
+## Global permission levels
+
+Global permissions are stored as an integer in the `users.permissions` column.
+
+<CardGroup cols={2}>
+  <Card title="Standard user (0)" icon="user">
+    Default for any account created by logging in with Wikipedia. Can browse public courses and join courses via an enroll link.
+  </Card>
+  <Card title="Instructor (2)" icon="chalkboard-teacher">
+    Can create new courses and manage the courses they instruct. Granted during onboarding or by an admin via the settings page.
+  </Card>
+  <Card title="Admin (1)" icon="shield">
+    Can approve submitted courses, manage all courses, and access the `/settings` page. Can be granted via the settings page or the Rails console.
+  </Card>
+  <Card title="Super Admin (3)" icon="shield-check">
+    Full administrative access, including the ability to grant or revoke admin status, manage special user roles, update site notices, and change Salesforce credentials. Required to access the sensitive sections of `/settings`.
+  </Card>
+</CardGroup>
+
+<Note>
+  Admins and super admins both satisfy the `admin?` check in the application — the difference is that super admins can perform destructive or privileged operations that regular admins cannot.
+</Note>
+
+## Course-level roles
+
+Within a specific course, a user can hold one of the following roles. These are stored in the `courses_users` join table.
+
+| Role | Integer value | Display name |
+|---|---|---|
+| Student / Editor | `0` | Editor |
+| Instructor / Facilitator | `1` | Facilitator |
+| Campus Volunteer | `2` | Campus Volunteer |
+| Online Volunteer | `3` | Online Volunteer |
+| Wiki Education Staff | `4` | Wiki Education Staff |
+
+### Student / Editor role
+
+Students (called "Editors" in Programs & Events mode) join a course using the enroll link provided by their instructor. Once enrolled, their Wikipedia edits during the course dates are tracked and attributed to the course.
+
+To enroll as a student:
+
+<Steps>
+  <Step title="Obtain the enroll link">
+    Ask your instructor for the course enrollment URL. It contains a passcode unique to your course.
+  </Step>
+  <Step title="Log in with Wikipedia">
+    If you are not already logged in, you will be prompted to authenticate with your Wikipedia account.
+  </Step>
+  <Step title="Confirm enrollment">
+    The Dashboard will add you to the course's Students tab automatically. Your edits on Wikipedia from this point will be tracked.
+  </Step>
+</Steps>
+
+### Instructor / Facilitator role
+
+Instructors can create and manage courses, view student activity, enroll students manually, and submit courses for admin approval (on Wiki Education deployments). A user becomes an instructor either through the onboarding flow or by being granted instructor-level global permissions.
+
+To add a student manually as an instructor:
+
+1. Open the course page and go to the **Students** tab.
+2. Click **Enrollment** (or **Participation**).
+3. Enter the student's Wikipedia username and click **Enroll**.
+
+### Campus Volunteer and Online Volunteer roles
+
+Volunteers assist students in a course. Campus Volunteers work in person; Online Volunteers support students remotely. Both roles are assigned by instructors or admins from the course management interface.
+
+### Wiki Education Staff role
+
+Staff members assigned to a course can edit course details and view real names of enrolled students — the same visibility as instructors. This role is used for Wiki Education program staff who support multiple courses.
+
+## Special user positions
+
+Beyond global permission levels, certain named positions can be assigned to individual users. These are managed from the `/settings` page and require super admin access.
+
+Examples of special positions include:
+
+- **Classroom program manager** — oversees the Wikipedia Student Program
+- **Technical help staff** — provides technical assistance to users
+- **Wikipedia Expert** — subject-matter experts who support course editing
+
+To assign a special position via the settings page:
+
+<Steps>
+  <Step title="Open Settings">
+    Navigate to `/settings`. You must be a super admin to access this page.
+  </Step>
+  <Step title="Find the Special Users section">
+    Locate the user by Wikipedia username and select the position you want to assign.
+  </Step>
+  <Step title="Save the assignment">
+    The change takes effect immediately.
+  </Step>
+</Steps>
+
+## Granting admin or super admin permissions
+
+### Via the settings page
+
+A super admin can promote any user to admin directly from the `/settings` page without using the Rails console. Navigate to the **Admin Users** section, search for the username, and click **Upgrade to Admin**.
+
+<Note>
+  Only super admins can promote or demote other admins via the settings page.
+</Note>
+
+### Via the Rails console
+
+<Tabs>
+  <Tab title="Grant admin (level 1)">
+    ```bash
+    rails c
+    ```
+
+    ```ruby
+    User.find_by(username: 'YourWikipediaUsername').update_attribute(:permissions, 1)
+    ```
+  </Tab>
+  <Tab title="Grant super admin (level 3)">
+    ```bash
+    rails c
+    ```
+
+    ```ruby
+    User.find_by(username: 'YourWikipediaUsername').update_attribute(:permissions, 3)
+    ```
+  </Tab>
+  <Tab title="Using the Permissions constant">
+    ```ruby
+    User.find_by(wiki_id: 'YourWikipediaUsername').update(permissions: User::Permissions::ADMIN)
+    ```
+  </Tab>
+</Tabs>
+
+<Warning>
+  Super admin access (`permissions: 3`) grants the ability to perform irreversible operations such as clearing OAuth tokens for all users. Only grant it to trusted team members.
+</Warning>
+
+## Blocked users
+
+A Wikipedia user who has been blocked from editing may still log in to the Dashboard. The Dashboard can attempt to make Wikipedia edits on their behalf through the OAuth integration, but those edits will fail if the block is active. Failed edits due to blocks are reported to Sentry for monitoring.
+
+Blocking a user on Wikipedia does not prevent them from viewing courses or accessing the Dashboard interface.
+
+## Deployment-specific terminology
+
+The Dashboard has two production configurations, controlled by the `wiki_education` flag in `config/application.yml`.
+
+| Context | Courses called | Students called |
+|---|---|---|
+| Wiki Education Dashboard (`wiki_education: true`) | Courses | Students |
+| Programs & Events Dashboard (`wiki_education: false`) | Programs | Editors |
+
+Role names and some interface strings differ between these deployments, but the underlying permission integers are the same.

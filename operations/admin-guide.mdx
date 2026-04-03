@@ -1,0 +1,391 @@
+---
+title: "Admin guide"
+description: "Infrastructure overview, server architecture, monitoring, and operational procedures for the Programs & Events Dashboard."
+---
+
+The **Programs & Events Dashboard** ([outreachdashboard.wmflabs.org](https://outreachdashboard.wmflabs.org)) is hosted within the Wikimedia Cloud VPS project [globaleducation](https://openstack-browser.toolforge.org/project/globaleducation). This guide covers the servers, integrated tools, monitoring resources, and common operational procedures for maintainers.
+
+See the [Phabricator project](https://phabricator.wikimedia.org/project/manage/1052/) for issue tracking and the [source code](https://github.com/WikiEducationFoundation/WikiEduDashboard/tree/wmflabs) for implementation details.
+
+## Infrastructure overview
+
+The dashboard uses a distributed architecture to isolate different workloads, preventing background processing from competing with web requests and allowing failures in one component to be contained.
+
+<CardGroup cols={2}>
+  <Card title="Wikimedia Cloud VPS" icon="cloud">
+    All servers run as virtual machines within the `globaleducation` Cloud VPS project, managed through [Horizon](https://horizon.wikimedia.org).
+  </Card>
+  <Card title="Capistrano deployments" icon="rocket">
+    Deployments are managed with Capistrano from the `wmflabs` branch. See the [deployment guide](/operations/deployment) for the full workflow.
+  </Card>
+  <Card title="RVM + Passenger + Apache" icon="server">
+    The web server uses RVM for Ruby version management, Phusion Passenger as the application server, and Apache as the front-end HTTP server.
+  </Card>
+  <Card title="Sidekiq + Redis" icon="database">
+    Background jobs run through six Sidekiq queues, all sharing a central Redis server for job queuing and caching.
+  </Card>
+</CardGroup>
+
+## Servers
+
+### Web server
+
+**`peony-web.globaleducation.eqiad1.wikimedia.cloud`**
+
+Hosts the main web application and two Sidekiq processes:
+
+| Queue | Purpose |
+|---|---|
+| `sidekiq-default` | Transactional jobs: wiki edits, sending email, adding courses to update queues |
+| `sidekiq-daily` | Long-running once-daily data update tasks |
+
+### Sidekiq servers
+
+Three dedicated servers handle the remaining Sidekiq queues, isolating slower background workloads from the web server:
+
+| Server | Queue | Purpose |
+|---|---|---|
+| `peony-sidekiq.globaleducation.eqiad1.wikimedia.cloud` | `sidekiq-long`, `sidekiq-constant` | Long-running course updates with higher queue latency; frequently-run tasks like adding courses to update queues |
+| `peony-sidekiq-medium.globaleducation.eqiad1.wikimedia.cloud` | `sidekiq-medium` | Data updates for typical courses |
+| `peony-sidekiq-3.globaleducation.eqiad1.wikimedia.cloud` | `sidekiq-short` | Data updates for short-running courses with low queue latency |
+
+### Database server
+
+**`peony-database.globaleducation.eqiad1.wikimedia.cloud`**
+
+MariaDB server storing all program, user, and revision data. Supports data queries and updates from the web application and Sidekiq workers.
+
+### Redis server
+
+**`p-and-e-dashboard-redis.globaleducation.eqiad1.wikimedia.cloud`**
+
+Shared across all Sidekiq processes. Stores all job details for task queuing, deduplication locks (`uniquejobs`), and application caching.
+
+## Sidekiq queue reference
+
+All six Sidekiq queues are managed as `systemd` services. Each has its own `.service` file on the server; reference copies live in `server_config/systemd/`.
+
+| Queue | Service name | Hosted on |
+|---|---|---|
+| `default` | `sidekiq-default` | `peony-web` |
+| `daily` | `sidekiq-daily` | `peony-web` |
+| `constant` | `sidekiq-constant` | `peony-sidekiq` |
+| `long` | `sidekiq-long` | `peony-sidekiq` |
+| `medium` | `sidekiq-medium` | `peony-sidekiq-medium` |
+| `short` | `sidekiq-short` | `peony-sidekiq-3` |
+
+To manually restart a queue:
+
+```bash
+sudo systemctl restart sidekiq-<queue-name>
+```
+
+To start a new process and enable it on boot:
+
+```bash
+sudo systemctl start sidekiq-<queue-name>
+sudo systemctl enable sidekiq-<queue-name>
+```
+
+## Integrated Toolforge tools
+
+These Toolforge-hosted tools provide functionality the Dashboard depends on directly.
+
+<AccordionGroup>
+  <Accordion title="wikiedudashboard — Replica database queries">
+    The Dashboard uses PHP endpoints on this tool to query Wikimedia Replica databases for detailed revision and article data. The specific replica connected to depends on the wiki being queried.
+
+    Key endpoints:
+    - `/revisions.php` — fetches revisions by specific users within a time range
+    - `/articles.php` — verifies the existence of articles or revisions, including deleted content
+
+    - [Live tool](https://replica-revision-tools.wmcloud.org/)
+    - [Source code](https://github.com/WikiEducationFoundation/WikiEduDashboardTools)
+    - [Toolforge admin](https://toolsadmin.wikimedia.org/tools/id/wikiedudashboard)
+    - Implementation: [`lib/replica.rb`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/lib/replica.rb)
+  </Accordion>
+
+  <Accordion title="Reference Counter API — Reference counts per revision">
+    Retrieves the number of references in a specified revision ID from a wiki. The Dashboard processes multiple revisions in batch via the [`ReferenceCounterApi`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/lib/reference_counter_api.rb) class.
+
+    <Note>
+    The Reference Counter API does not support Wikidata, which uses a different method for calculating references.
+    </Note>
+
+    - [Live tool](https://reference-counter.toolforge.org/)
+    - [Source code](https://gitlab.wikimedia.org/toolforge-repos/reference-counter)
+    - [Phabricator](https://phabricator.wikimedia.org/T352177)
+    - [Toolforge admin](https://toolsadmin.wikimedia.org/tools/id/reference-counter)
+  </Accordion>
+
+  <Accordion title="Suspected Plagiarism API — Plagiarism detection">
+    Detects suspected plagiarism in course-related content by comparing Wikipedia article revisions via CopyPatrol. The [`PlagiabotImporter`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/lib/importers/plagiabot_importer.rb) class matches plagiarism cases with relevant revisions in the Dashboard's database and generates alerts for content experts.
+
+    - [Live tool](https://ruby-suspected-plagiarism.toolforge.org/)
+    - [Source code](https://github.com/WikiEducationFoundation/ruby-suspected-plagiarism)
+    - [Toolforge admin](https://toolsadmin.wikimedia.org/tools/id/ruby-suspected-plagiarism)
+  </Accordion>
+
+  <Accordion title="CopyPatrol — Copyright violation detection">
+    A plagiarism detection tool that surfaces recent Wikipedia edits flagged as possible copyright violations. Used alongside the Suspected Plagiarism API.
+
+    - [Live tool](https://copypatrol.wmcloud.org/en)
+    - [Source code](https://github.com/wikimedia/CopyPatrol/)
+    - [Documentation](https://meta.wikimedia.org/wiki/CopyPatrol)
+    - [Phabricator project](https://phabricator.wikimedia.org/project/profile/1638/)
+    - [Toolforge admin](https://toolsadmin.wikimedia.org/tools/id/copypatrol)
+  </Accordion>
+
+  <Accordion title="PagePile — Static article lists">
+    Manages static snapshots of wiki page lists. Used during course creation: users input PagePile IDs or URLs to define a set of articles for a course. The [`PagePileApi`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/lib/pagepile_api.rb) class retrieves page titles, validates that the category's wiki matches the PagePile data, and updates the system.
+
+    - [Live tool](https://pagepile.toolforge.org/)
+    - [Source code](https://bitbucket.org/magnusmanske/pagepile/src/master/)
+    - [Documentation](https://pagepile.toolforge.org/howto.html)
+    - [Toolforge admin](https://toolsadmin.wikimedia.org/tools/id/pagepile)
+  </Accordion>
+</AccordionGroup>
+
+## Other integrated APIs
+
+<AccordionGroup>
+  <Accordion title="PetScan — Dynamic article lists">
+    Used to integrate dynamic lists of articles based on user-defined queries. Users enter PetScan IDs (PSIDs) or URLs to fetch a list of articles relevant to a course. The [`PetScanApi`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/lib/petscan_api.rb) class queries PetScan's API by PSID and includes error handling for invalid or unreachable PSIDs.
+
+    - [Documentation](https://meta.wikimedia.org/wiki/PetScan/en)
+    - [Source code](https://github.com/magnusmanske/petscan_rs)
+  </Accordion>
+
+  <Accordion title="WikiWho API — Revision authorship tracking">
+    Parses historical revisions of Wikipedia articles and tracks the provenance of each word (token). The [`URLBuilder`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/app/assets/javascripts/components/common/ArticleViewer/utils/URLBuilder.js) class constructs request URLs, and the [`ArticleViewer`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/app/assets/javascripts/components/common/ArticleViewer/utils/ArticleViewerAPI.js) component uses the data to display token-level authorship.
+
+    - [API](https://wikiwho-api.wmcloud.org/en/api/v1.0.0-beta/)
+    - [Source code](https://github.com/wikimedia/wikiwho_api)
+    - [Documentation](https://wikiwho-api.wmcloud.org/gesis_home)
+  </Accordion>
+
+  <Accordion title="WhoColor API — Authorship color-coding">
+    Extends WikiWho data by adding color-coding to authorship highlights. The [`highlightAuthors`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/app/assets/javascripts/components/common/ArticleViewer/containers/ArticleViewer.jsx) function replaces span elements in the article HTML with user-specific color classes for visual contribution attribution.
+
+    - [API](https://wikiwho-api.wmcloud.org/en/whocolor/v1.0.0-beta/)
+    - [Source code](https://github.com/wikimedia/wikiwho_api)
+    - [Documentation](https://wikiwho-api.wmcloud.org/gesis_home)
+  </Accordion>
+
+  <Accordion title="WikidataDiffAnalyzer — Wikidata revision diffs">
+    A Ruby gem that analyzes differences between Wikidata revisions. Used by the [`update_wikidata_stats_timeslice.rb`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/app/services/update_wikidata_stats_timeslice.rb) service to determine changes between revision IDs (diffs added, removed, or changed claims, references, and labels). Results are serialized into the `summary` field of Wikidata revisions.
+
+    - [Source code and documentation](https://github.com/WikiEducationFoundation/wikidata-diff-analyzer)
+  </Accordion>
+
+  <Accordion title="Liftwing API — Article quality scoring">
+    Fetches article quality and item quality scores using Wikimedia machine learning models. The [`LiftWingApi`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/lib/lift_wing_api.rb) service retrieves scores and features for each revision. The [`article_finder_action.js`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/app/assets/javascripts/actions/article_finder_action.js) calls [`fetchPageRevisionScore`](https://github.com/WikiEducationFoundation/WikiEduDashboard/blob/wmflabs/app/assets/javascripts/actions/article_finder_action.js) to process revision data through the API.
+
+    - [Documentation](https://api.wikimedia.org/wiki/Lift_Wing_API)
+    - [Source code](https://gerrit.wikimedia.org/g/machinelearning/liftwing/)
+    - [Phabricator project](https://phabricator.wikimedia.org/project/profile/5020/)
+  </Accordion>
+</AccordionGroup>
+
+## Monitoring and logs
+
+### Cloud VPS
+
+| Resource | URL |
+|---|---|
+| Grafana (project board) | [globaleducation dashboard](https://grafana.wmcloud.org/d/0g9N-7pVz/cloud-vps-project-board?orgId=1&var-project=globaleducation) |
+| Server Admin Logs (SAL) | [sal.toolforge.org/globaleducation](https://sal.toolforge.org/globaleducation) |
+| Prometheus alerts | [Active alerts for globaleducation](https://prometheus-alerts.wmcloud.org/?q=%40state%3Dactive&q=project%3Dglobaleducation) |
+| Puppet agent logs | [Grafana puppet agents](https://grafana.wmcloud.org/d/SQM7MJZSz/cloud-vps-puppet-agents?orgId=1&var-project=globaleducation&from=now-2d&to=now) |
+
+### Toolforge
+
+To view Kubernetes namespace details for any Toolforge tool, navigate to:
+
+```
+https://k8s-status.toolforge.org/namespaces/tool-<toolName>/
+```
+
+Replace `<toolName>` with the name of the tool (e.g., `wikiedudashboard`).
+
+## Troubleshooting
+
+### Web server issues
+
+<AccordionGroup>
+  <Accordion title="Internal Server Error">
+    Restart the web server (Passenger/Apache):
+
+    ```bash
+    sudo systemctl restart apache2
+    ```
+  </Accordion>
+
+  <Accordion title="Unresponsive web service">
+    Usually caused by high-activity events or surges in ongoing activity leading to system overload.
+
+    **Solution**: Reboot the VM running the web server. The web service typically recovers within a few hours.
+  </Accordion>
+</AccordionGroup>
+
+### Database issues
+
+<AccordionGroup>
+  <Accordion title="Full disk">
+    Free up space by deleting temporary tables. For a larger allocation:
+
+    1. Open a ticket on [Phabricator](https://phabricator.wikimedia.org/T324694) to increase the storage allocation.
+    2. Drain the Sidekiq queues and put up a maintenance message.
+    3. On [horizon.wikimedia.org](https://horizon.wikimedia.org), find the instance and detach its Cinder volume.
+    4. Resize the Cinder volume following the [Cloud VPS disk space guide](https://wikitech.wikimedia.org/wiki/Help:Adding_Disk_Space_to_Cloud_VPS_instances#Cinder).
+    5. Reattach the volume (it should appear as `/dev/sdb`). If mounted elsewhere, restart the instance.
+    6. Restart all Sidekiq services and remove the maintenance message.
+  </Accordion>
+
+  <Accordion title="High-edit or long courses causing errors">
+    Consider disabling the `long` and `very_long_update` Sidekiq queues temporarily:
+
+    ```bash
+    sudo systemctl stop sidekiq-long
+    ```
+  </Accordion>
+
+  <Accordion title="Stuck transactions causing Rails unresponsiveness">
+    Restart MariaDB:
+
+    ```bash
+    sudo systemctl restart mariadb
+    ```
+  </Accordion>
+
+  <Accordion title="Database version compatibility errors">
+    Verify the application and database server versions are compatible. Check the `database.yml` linked file and the MariaDB version:
+
+    ```bash
+    mysql --version
+    ```
+  </Accordion>
+
+  <Accordion title="Database encoding errors (unicode / emoji)">
+    Production databases created before `utf8mb4` became the default may have columns using `utf8mb3`. For tables without indexed columns that need conversion, use `ALTER TABLE`:
+
+    ```sql
+    ALTER TABLE ticket_dispenser_messages
+      CONVERT TO CHARACTER SET utf8mb4
+      COLLATE utf8mb4_unicode_ci;
+    ```
+
+    For indexed columns, conversion is more complex — changes to encoding can alter index sizes. Approach those cases carefully.
+  </Accordion>
+
+  <Accordion title="Slow query monitoring">
+    MariaDB can log all slow queries for analysis. To enable:
+
+    1. SSH to the database server:
+       ```bash
+       ssh peony-database.globaleducation.eqiad1.wikimedia.cloud
+       ```
+    2. Check the current configuration:
+       ```bash
+       cat /etc/mysql/my.cnf
+       ```
+    3. Enable slow query logging and set a threshold (in seconds) in `my.cnf`:
+       ```ini
+       slow_query_log = ON
+       long_query_time = 60
+       ```
+    4. Restart MariaDB to apply changes:
+       ```bash
+       sudo systemctl restart mariadb
+       ```
+    5. View recent slow queries:
+       ```bash
+       sudo tail -300 /srv/mysql/peony-database-slow.log
+       ```
+
+    See the [official MariaDB documentation](https://mariadb.com/kb/en/slow-query-log-overview/) for full reference.
+  </Accordion>
+</AccordionGroup>
+
+### Redis / Sidekiq issues
+
+<AccordionGroup>
+  <Accordion title="Jobs rejected by uniquejobs (stale locks)">
+    Sometimes a Redis lock entry remains for a job that is no longer enqueued or running. Use `redis-cli` to clear stale locks.
+
+    To delete all `uniquejobs` lock keys:
+
+    ```bash
+    redis-cli --raw keys "uniquejobs*" | xargs redis-cli del
+    ```
+
+    Or within a `redis-cli` session:
+
+    ```
+    keys uniquejobs*
+    ```
+
+    <Note>
+    It is safe to delete all locks when no jobs are running and all queues are empty. This will not interfere with scheduled jobs that have not yet been enqueued.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Manually removing specific jobs from a Sidekiq queue">
+    To remove specific jobs without clearing the entire queue, iterate through the queue in a Rails console and delete by class or argument:
+
+    ```ruby
+    Sidekiq::Queue.new('default').each do |j|
+      next unless j.klass == 'AiDetectionWorker'
+      next unless j.args.first["course_id"] == 19655
+      j.delete
+    end
+    ```
+  </Accordion>
+
+  <Accordion title="Capistrano cannot restart Sidekiq (permission denied)">
+    The deploying user lacks passwordless sudo. Configure it by editing `/etc/sudoers`:
+
+    ```
+    deploying_user ALL=(ALL) NOPASSWD: ALL
+    ```
+  </Accordion>
+</AccordionGroup>
+
+### Data dumps and recovery
+
+To perform a dump for a damaged table:
+
+<Steps>
+  <Step title="Enable InnoDB recovery mode">
+    Set `innodb_force_recovery=1` in the MariaDB configuration. Note that the database will be read-only in this mode — `OPTIMIZE TABLE` cannot run.
+  </Step>
+  <Step title="Run the dump">
+    Start the dump process while the database is in recovery mode.
+  </Step>
+  <Step title="Drop the damaged table">
+    Once the dump completes successfully, drop the table.
+  </Step>
+  <Step title="Restore normal operation">
+    Remove `innodb_force_recovery` from the configuration and restore the table from the dump.
+  </Step>
+</Steps>
+
+## IP blocks and rate limits
+
+Wikimedia blocks edits from broad IP ranges for many cloud server providers (e.g., Linode). These may be global or local blocks.
+
+**For local blocks**: Work with wiki admins to ensure the relevant local block is anon-only. As long as the block applies only to anonymous users, Dashboard edits from logged-in accounts are unaffected.
+
+**For global blocks**: One solution is to disable the global lock on the local wiki and, if necessary, create a local anon-only block for the same range.
+
+The Dashboard may also exceed normal rate limits (e.g., for new account creation). Rate limit exemptions must be configured by Wikimedia site admins. Relevant Phabricator tickets:
+- [T126541](https://phabricator.wikimedia.org/T126541)
+- [T151823](https://phabricator.wikimedia.org/T151823)
+- [T283096](https://phabricator.wikimedia.org/T283096)
+
+## More resources
+
+- [Toolforge documentation](https://wikitech.wikimedia.org/wiki/Help:Toolforge)
+- [Cloud VPS documentation](https://wikitech.wikimedia.org/wiki/Help:Cloud_VPS)
+- [Cloud VPS admin documentation](https://wikitech.wikimedia.org/wiki/Portal:Cloud_VPS/Admin)
+- [Details of most recent P&E server update](https://github.com/WikiEducationFoundation/WikiEduDashboard/commit/df271f1c54fd0520e42445fcc88f19b6d03a603b#diff-f8eaa8feeef99c2b098e875ccdace93998b84eeb4110dc9f49b1327df7d96e21)

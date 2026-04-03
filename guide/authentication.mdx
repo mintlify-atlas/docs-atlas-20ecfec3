@@ -1,0 +1,144 @@
+---
+title: "Authentication"
+description: "How Wikipedia OAuth login works in the Dashboard, including account setup, the onboarding flow, and setting up an OAuth consumer for development."
+---
+
+The Dashboard does not manage its own usernames or passwords. Instead, it uses **Wikipedia's OAuth system** to authenticate users. When you log in, you are redirected to Wikipedia, grant the Dashboard permission to identify you, and are returned to the Dashboard as yourself.
+
+## How Wikipedia OAuth login works
+
+<Steps>
+  <Step title="Click Log In">
+    From the Dashboard home page, click **Log in with Wikipedia**. You are redirected to `meta.wikimedia.org` to authorize the application.
+  </Step>
+  <Step title="Authorize the Dashboard">
+    Wikipedia asks you to confirm that you want to grant the Dashboard access to your account. Review the permissions and click **Allow**.
+  </Step>
+  <Step title="Return to the Dashboard">
+    Wikipedia redirects you back to the Dashboard with an OAuth token. The Dashboard uses this token to identify your Wikipedia username and store it in its database.
+  </Step>
+  <Step title="Onboarding (first-time users)">
+    If this is your first login, you are directed to the onboarding flow to set your real name, email address, and instructor preference before accessing the Dashboard.
+  </Step>
+</Steps>
+
+If you arrived via a course enrollment link before logging in, the Dashboard detects this and redirects you directly to the enrollment confirmation page after authentication — you do not need to click "Join" a second time.
+
+## What the Dashboard can and cannot do with your account
+
+The permissions the Dashboard requests from Wikipedia depend on how the OAuth consumer was registered.
+
+<CardGroup cols={2}>
+  <Card title="What the Dashboard can do" icon="check">
+    - Identify you by your Wikipedia username
+    - Read your Wikipedia user information
+    - Make edits on Wikipedia on your behalf (if the consumer is configured with edit permissions)
+  </Card>
+  <Card title="What the Dashboard cannot do" icon="x">
+    - Access your Wikipedia password
+    - Change your Wikipedia account settings without your authorization
+    - Make edits if the consumer was registered without edit permissions
+  </Card>
+</CardGroup>
+
+<Note>
+  The default OAuth consumer in `config/application.example.yml` is read-only and **cannot make edits on Wikipedia**. If you need to develop or test edit-related features, you must register your own consumer with edit permissions.
+</Note>
+
+The Dashboard stores your OAuth `wiki_token` and `wiki_secret` in its database, but these are excluded from all JSON API responses.
+
+## Onboarding flow for new users
+
+Every new user goes through a one-time onboarding form before gaining full access to the Dashboard. The form collects:
+
+- **Real name** — used internally for course records (visible to instructors and staff, not public)
+- **Email address** — used for Dashboard notifications and enrollment reminders
+- **Instructor preference** — if you select the instructor option, your account is granted instructor-level permissions (`permissions: 2`)
+
+<Note>
+  Selecting the instructor option during onboarding does not downgrade an existing admin's permissions. The onboarding controller checks for existing elevated permissions before applying the instructor flag.
+</Note>
+
+After onboarding, the Dashboard schedules enrollment reminder emails and verifies that your Wikimedia account has an email address configured.
+
+## Email preferences
+
+The Dashboard sends notifications for course activity, enrollment reminders, and other events. You can manage your email preferences through your Dashboard profile. Each user has an `email_preferences_token` that allows unsubscribing from notifications without logging in.
+
+To update your email address or notification settings, go to your profile page after logging in.
+
+## Setting up an OAuth consumer for development
+
+To use authenticated features locally (course creation, the assignment wizard, user management), you need a MediaWiki OAuth consumer registered to your account.
+
+### Prerequisites
+
+- A Wikimedia account with a confirmed email address
+- An account that is "confirmed" (automatically confirmed after a number of edits, or you can [request manual confirmation](https://meta.wikimedia.org/wiki/Steward_requests/Permissions))
+
+### Register a consumer
+
+<Steps>
+  <Step title="Set your email address">
+    Log in to a Wikimedia site and go to **Preferences** → **User profile**. Make sure your email address is set and confirmed.
+  </Step>
+  <Step title="Propose a new consumer">
+    Go to [Special:OAuthConsumerRegistration/propose](https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose) on Meta-Wiki and fill in the form:
+
+    | Field | Value |
+    |---|---|
+    | Application name | `YourName_at_YourOrg` |
+    | Application description | `YourName's local machine` |
+    | OAuth callback URL | `http://localhost:3000/users/auth/mediawiki/callback` |
+    | Contact email | Must match your Wikimedia account email |
+    | Permissions | Select **Edit existing pages** and **Create, edit, and move pages** |
+    | Public RSA Key | Leave blank to receive a secret key |
+  </Step>
+  <Step title="Store the credentials">
+    After clicking **Propose consumer**, you receive a consumer token and a secret. Add both to your `config/application.yml`:
+
+    ```yaml
+    wikipedia_token: "your-consumer-token"
+    wikipedia_secret: "your-consumer-secret"
+    ```
+  </Step>
+</Steps>
+
+A development consumer works immediately for the account that registered it. For production or shared environments, the consumer must be approved by a Wikimedia steward before other accounts can authorize it.
+
+### Updating the production consumer
+
+When rotating OAuth consumers in production:
+
+<Steps>
+  <Step title="Prepare the new tokens">
+    Add the new tokens to `application.yml` (commented out) before switching, so they are ready when needed.
+  </Step>
+  <Step title="Notify users">
+    Add a site notice at least 30 minutes before the switchover informing users they will be logged out.
+  </Step>
+  <Step title="Swap tokens">
+    Update `application.yml` — comment out the old tokens and uncomment the new ones. Remove the site notice at the same time.
+  </Step>
+  <Step title="Clear stored tokens">
+    In a Rails console on the production server, clear all stored OAuth tokens:
+
+    ```ruby
+    User.update_all(wiki_token: nil, wiki_secret: nil)
+    ```
+  </Step>
+  <Step title="Restart services">
+    Restart the main application server and the Sidekiq background processes.
+  </Step>
+  <Step title="Record the consumer ID">
+    Find the consumer ID (CID) via `Special:Tags` on Wikipedia, or by visiting `Special:OAuthManageMyGrants` on Meta-Wiki after logging in with the new consumer. Add the CID to `application.yml`.
+  </Step>
+</Steps>
+
+<Warning>
+  Rotating the OAuth consumer logs out all active users. Schedule this during low-traffic periods and take a server snapshot before starting.
+</Warning>
+
+## Logging out
+
+Click **Log out** in the navigation bar. This ends your Dashboard session. Your Wikipedia session is separate and is not affected by logging out of the Dashboard.

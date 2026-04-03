@@ -1,0 +1,131 @@
+---
+title: "Internationalization"
+description: "How the Dashboard handles interface translations, how to add new strings, and how i18n works in both Ruby views and JavaScript components."
+---
+
+The Dashboard interface is fully internationalized. English source strings live in the repository, and community translations are managed through [translatewiki.net](https://translatewiki.net/wiki/Translating:Wiki_Ed_Dashboard).
+
+## How translations work
+
+All locale files live in `config/locales/`. There is one file per language, named by its language code (for example, `fr.yml` for French, `zh-CN.yml` for Simplified Chinese). The English source file is `en.yml`.
+
+The `qqq.yml` file is not a language — it is a documentation file that describes each string for translators. The translatewiki.net system uses `qqq.yml` to display context alongside the strings that translators are working on.
+
+Translated locale files are updated periodically by importing updated exports from translatewiki.net. You should not edit non-English locale files directly in the repository; those changes will be overwritten on the next import.
+
+## Adding new interface strings
+
+Whenever you add UI text that users will see, it must be added as a translatable string rather than hardcoded in a template or component.
+
+<Steps>
+  <Step title="Add the string to en.yml">
+    Open `config/locales/en.yml` and add your string under an appropriate namespace. Use snake_case keys.
+
+    ```yaml
+    en:
+      courses:
+        my_new_label: "Submitted for review"
+    ```
+  </Step>
+  <Step title="Document the string in qqq.yml">
+    Open `config/locales/qqq.yml` and add a description for translators under the same key. Explain where the string appears and any constraints (e.g., keep it short, it is a button label).
+
+    ```yaml
+    qqq:
+      courses:
+        my_new_label: "Label shown on the course card when the course has been submitted for admin review."
+    ```
+  </Step>
+  <Step title="Use the string in your code">
+    Reference the string using the `t()` helper in Ruby or `I18n.t()` in JavaScript (see the sections below).
+  </Step>
+</Steps>
+
+<Note>
+  Strings for the assignment wizard content and training module slides are managed separately and do not go into `en.yml`.
+</Note>
+
+## Ruby i18n in views
+
+Rails automatically loads all files in `config/locales/`. In ERB view templates, use the `t()` alias:
+
+```erb
+<%= t('courses.course_description') %>
+```
+
+In controllers or models, use the full `I18n.t()` form:
+
+```ruby
+message = I18n.t('settings.admin_users.new.elevate_success', username: @user.username)
+```
+
+String keys mirror the YAML structure. A string at `en.courses.my_new_label` is accessed with `t('courses.my_new_label')`.
+
+Interpolation uses `%{variable_name}` placeholders in the YAML value:
+
+```yaml
+en:
+  settings:
+    admin_users:
+      new:
+        elevate_success: "%{username} has been granted admin access."
+```
+
+```ruby
+I18n.t('settings.admin_users.new.elevate_success', username: 'Ragesoss')
+# => "Ragesoss has been granted admin access."
+```
+
+## JavaScript i18n
+
+The locale data from `config/locales/` is compiled into an `I18n.js` file that is available in the frontend JavaScript bundle. Call strings using `I18n.t()`:
+
+```javascript
+import I18n from 'i18n-js';
+
+const label = I18n.t('users.mainspace_chars');
+```
+
+The key syntax is the same as in Ruby — dots separate the YAML nesting levels.
+
+Interpolation works the same way:
+
+```javascript
+const message = I18n.t('courses.enrollment_notice', { course_title: course.title });
+```
+
+## CourseUtils.i18n for course-type-specific strings
+
+Some interface strings differ between the Wiki Education Wikipedia Student Program and the broader Programs & Events Dashboard. For example, "Student" versus "Editor", or "Course" versus "Program". Rather than duplicating components or using conditionals throughout the UI, the `CourseUtils.i18n` function handles this automatically.
+
+```javascript
+import CourseUtils from 'utils/course_utils';
+
+// prefix is the course-type-specific namespace (e.g., course.string_prefix)
+// messageKey is the string within that namespace
+const label = CourseUtils.i18n('students', course.string_prefix);
+```
+
+`CourseUtils.i18n` calls `I18n.t()` with the course-type prefix first, then falls back to the default `courses` namespace if no course-type-specific string is found:
+
+```javascript
+static i18n(messageKey, prefix, defaultPrefix = 'courses') {
+  return I18n.t(`${prefix}.${messageKey}`, {
+    defaults: [{ scope: `${defaultPrefix}.${messageKey}` }]
+  });
+}
+```
+
+This means you can define a standard string under `courses.students` and override it for a specific course type by adding a string under that type's prefix — without changing any component code.
+
+## translatewiki.net community translations
+
+The Dashboard is registered as a translatable project on [translatewiki.net](https://translatewiki.net/wiki/Translating:Wiki_Ed_Dashboard). Community translators can contribute translations for any of the supported languages through the translatewiki.net interface.
+
+Updated translations are periodically exported from translatewiki.net and committed to the repository as updated `config/locales/*.yml` files.
+
+If you add new strings to `en.yml` and `qqq.yml`, they will appear in translatewiki.net for translators once the export is synced. Good documentation in `qqq.yml` improves translation quality.
+
+## Supported languages
+
+The Dashboard supports over 150 languages. The `config/locales/` directory contains a locale file for each supported language. A user's preferred language can be stored in the `locale` column on the `users` table, which the application uses to serve the appropriate locale.

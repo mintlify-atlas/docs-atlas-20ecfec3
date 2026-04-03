@@ -1,0 +1,204 @@
+---
+title: "Training Modules"
+description: "Assign Wikipedia training modules to students within a course timeline to teach editing skills and track completion."
+---
+
+Training modules are self-paced interactive lessons that teach students how to edit Wikipedia. Instructors assign them to specific weeks in the course timeline. The dashboard tracks each student's progress and flags students who have not completed their assigned training.
+
+## How training works
+
+Training modules are organized into **libraries** and **modules**. A library is a themed collection of modules (for example, a "Students" library containing foundational Wikipedia editing modules). Each module contains a sequence of **slides** that the student reads through.
+
+When a student visits a module and advances through its slides, their progress is saved automatically. A module is considered complete when the student has viewed the final slide.
+
+Instructors see a count of trained vs. untrained students on the course Overview tab. The dashboard can automatically send reminder notifications to students with overdue training.
+
+## Browsing and taking training
+
+<Steps>
+  <Step title="Go to the training index">
+    Navigate to `/training` to see all available training libraries. You can also search for specific training content using the search bar.
+  </Step>
+  <Step title="Open a library">
+    Click a library to see its modules. Each module shows a title, description, and estimated time to complete.
+
+    ```
+    /training/:library_id
+    ```
+  </Step>
+  <Step title="Start a module">
+    Click a module to begin. The module overview page shows the list of slides and your completion status.
+
+    ```
+    /training/:library_id/:module_id
+    ```
+  </Step>
+  <Step title="Read through the slides">
+    Navigate through the slides using the next and back buttons. Each slide may contain text, images, and a quiz question. Progress is saved as you advance.
+
+    ```
+    /training/:library_id/:module_id/:slide_slug
+    ```
+  </Step>
+</Steps>
+
+<Note>
+  You must be logged in to have your training progress saved. Anonymous visitors can browse training content but their progress is not recorded.
+</Note>
+
+## Module types
+
+Each training module has a `kind` field that determines how it behaves:
+
+| Kind | Value | Description |
+|------|-------|-------------|
+| `training` | `0` | Standard slide-based training module (default) |
+| `exercise` | `1` | Hands-on exercise module requiring active completion |
+| `discussion` | `2` | Discussion-based activity module |
+
+## Training libraries and content sources
+
+<Tabs>
+  <Tab title="Wiki Education (YAML files)">
+    On the Wiki Education Dashboard, training content is loaded from YAML files stored in the repository under `training_content/`. To load all modules:
+
+    ```
+    GET /reload_trainings?module=all
+    ```
+
+    To reload a single module by slug:
+
+    ```
+    GET /reload_trainings?module=wikipedia-essentials
+    ```
+  </Tab>
+  <Tab title="Programs & Events (Wiki pages)">
+    On the Programs & Events Dashboard, training content is loaded from pages on meta.wikimedia.org. Translations for each slide are also pulled from wiki if available.
+
+    Because loading translations for all modules can take a long time, reload individual modules during development:
+
+    ```
+    GET /reload_trainings?module=wikipedia-essentials
+    ```
+
+    The training library index page, module index page, and slide index page are all configurable in `application.yml`.
+  </Tab>
+</Tabs>
+
+## Training status and completion tracking
+
+### Course-level status
+
+To check training completion for all students in a course:
+
+```bash
+GET /training_status?course_id=:course_id
+```
+
+This returns each student's completion status for all training modules assigned in the course timeline.
+
+### Per-user status
+
+```bash
+GET /user_training_status?user_id=:user_id&course_id=:course_id
+```
+
+Returns the training status for a specific user within a course.
+
+### Updating completion
+
+The front-end records progress using:
+
+```bash
+POST /training_modules_users
+```
+
+With a body containing `user_id`, `training_module_id`, and `slide_num` (current slide). The endpoint creates or updates the `TrainingModulesUsers` record.
+
+To mark an exercise module as complete:
+
+```bash
+POST /training_modules_users/exercise
+```
+
+## API endpoints for training modules
+
+### List all training modules
+
+```bash
+GET /training_modules
+```
+
+Returns an array of all training modules with their `id`, `name`, `slug`, `description`, `estimated_ttc`, and `kind`.
+
+### Get a single module
+
+```bash
+GET /training_module?module_id=:slug
+```
+
+Returns the full module record including slide slugs.
+
+### Find a module by ID
+
+```bash
+GET /find_training_module/:module_id
+```
+
+Redirects to the canonical training module URL.
+
+### Find a slide by ID
+
+```bash
+GET /find_training_slide/:slide_id
+```
+
+Resolves a slide ID to its library, module, and slug, then redirects to the full slide URL:
+
+```
+/training/:library_id/:module_id/:slide_slug
+```
+
+## Notifying students with overdue training
+
+Instructors can send reminder messages to students who have not completed their assigned training modules:
+
+```bash
+GET /courses/:id/notify_untrained
+```
+
+This enqueues a background job (`NotifyUntrainedUsersWorker`) that sends Wikipedia talk page notifications to all students with overdue training.
+
+<Warning>
+  On the Wiki Education Dashboard, this action posts messages to students' Wikipedia talk pages. Only trigger it when you intend to send real Wikipedia notifications.
+</Warning>
+
+## Module structure in YAML
+
+Each training module is defined in a YAML file under `training_content/modules/`. The file structure is:
+
+```yaml
+id: 1
+name: "Wikipedia Essentials"
+description: "An introduction to Wikipedia's core principles."
+estimated_ttc: "30 minutes"
+kind: training
+slides:
+  - slug: welcome-to-wikipedia
+  - slug: five-pillars
+  - slug: talk-pages
+  - slug: editing-basics
+```
+
+Each slide referenced in the `slides` list must have a corresponding YAML file under `training_content/slides/`.
+
+## Adding training modules to a course timeline
+
+Training modules are assigned to specific weeks in the course timeline. When building or editing a timeline block:
+
+1. Open the **Timeline** tab of your course.
+2. Edit a week block and select **Add training module**.
+3. Choose one or more modules from the list.
+4. Save the timeline.
+
+Students assigned to that week will see the training module listed as a required task, and the dashboard will track their completion.

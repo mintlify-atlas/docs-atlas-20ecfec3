@@ -1,0 +1,79 @@
+---
+title: "Wiki Education Dashboard"
+description: "Manage Wikipedia education programs, track editing contributions, and empower students and instructors to make an impact on the world's largest encyclopedia."
+---
+
+The Wiki Education Dashboard is a web application that supports Wikipedia education assignments, edit-a-thons, and other editing programs. It provides course management and analytics for groups of editors — instructors, students, and community organizers — who are working on Wikipedia, Wikidata, and other Wikimedia wikis.
+
+The Dashboard powers two major platforms:
+- **[dashboard.wikiedu.org](https://dashboard.wikiedu.org)** — Wiki Education programs focused on higher education in the United States and Canada
+- **[outreachdashboard.wmflabs.org](https://outreachdashboard.wmflabs.org)** — Wikimedia Programs & Events Dashboard for the global community
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/quickstart">
+    Set up your development environment and get the Dashboard running locally in minutes.
+  </Card>
+  <Card title="Core Features" icon="star" href="/features/courses-and-programs">
+    Explore course management, campaigns, training modules, and the article finder.
+  </Card>
+  <Card title="User Guide" icon="user" href="/guide/user-roles">
+    Understand user roles, authentication, and how to manage participants.
+  </Card>
+  <Card title="Analytics & Data" icon="chart-bar" href="/reference/analytics-pipeline">
+    Learn how the Dashboard collects and processes Wikipedia editing data.
+  </Card>
+</CardGroup>
+
+## What the Dashboard does
+
+<CardGroup cols={2}>
+  <Card title="Course & program management" icon="graduation-cap">
+    Instructors create course pages, participants join, and the Dashboard tracks everyone's Wikipedia editing activity automatically.
+  </Card>
+  <Card title="Editing analytics" icon="magnifying-glass-chart">
+    See article improvements, word counts, references added, pageviews, and quality scores for every participant's contributions.
+  </Card>
+  <Card title="Training modules" icon="book-open">
+    Built-in Wikipedia training content helps students learn editing skills before they start contributing to articles.
+  </Card>
+  <Card title="Campaign coordination" icon="flag">
+    Group multiple courses into campaigns for edit-a-thons, institutional programs, or semester-wide initiatives.
+  </Card>
+  <Card title="Assignment wizard" icon="wand-magic-sparkles">
+    A step-by-step wizard helps instructors build a structured course timeline with weekly assignments and milestones.
+  </Card>
+  <Card title="Multi-wiki support" icon="globe">
+    Track contributions across Wikipedia, Wikidata, Wikimedia Commons, and other Wikimedia projects in multiple languages.
+  </Card>
+</CardGroup>
+
+## How it works
+
+<Steps>
+  <Step title="Create a course or program">
+    Instructors log in with their Wikipedia account and use the Dashboard to create a course page with dates, description, and settings.
+  </Step>
+  <Step title="Participants join">
+    Students and editors join using an enrollment link with a passcode. The Dashboard links their Wikipedia accounts to the course.
+  </Step>
+  <Step title="Track contributions automatically">
+    The Dashboard continuously pulls editing data from Wikimedia APIs, tracking articles edited, words added, references improved, and media uploaded.
+  </Step>
+  <Step title="Review progress and impact">
+    Instructors and participants see real-time dashboards showing editing activity, article quality improvements, and overall program impact.
+  </Step>
+</Steps>
+
+## Technology overview
+
+The Dashboard is built on a modern full-stack architecture:
+
+- **Backend** — Ruby on Rails with Sidekiq for background jobs and data updates
+- **Frontend** — React.js and Redux, with server-rendered Haml templates
+- **Data pipeline** — Automated importers that pull from Wikimedia APIs, Toolforge tools, and ORES quality scoring
+- **Database** — MySQL for storing course, user, revision, and article data
+- **Authentication** — Wikipedia OAuth for user login and authorized editing
+
+<Note>
+  The Dashboard is open source under the MIT license. Contributions are welcome — see the [Contributing guide](/development/contributing) to get started.
+</Note>

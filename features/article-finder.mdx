@@ -1,0 +1,84 @@
+---
+title: "Article Finder"
+description: "Discover Wikipedia articles that need improvement and are suitable for student assignments using quality scores and topic filters."
+---
+
+The **Article Finder** is a tool that helps instructors and students identify Wikipedia articles that are good candidates for improvement in a course assignment. Rather than searching Wikipedia manually, you can filter articles by topic and quality level to find articles that are underdeveloped and relevant to your course subject.
+
+## Accessing the Article Finder
+
+Navigate to `/article_finder` from the dashboard navigation or directly via the URL. The tool is accessible to all logged-in users.
+
+## How the Article Finder works
+
+The Article Finder queries Wikipedia for articles matching a topic or category you specify, then fetches quality scores for each article from the **Lift Wing** machine learning service (formerly ORES — Objective Revision Evaluation Service).
+
+Each article receives a predicted **quality rating** on Wikipedia's standard scale:
+
+| Rating | Description |
+|--------|-------------|
+| **FA** | Featured Article — Wikipedia's highest quality standard |
+| **GA** | Good Article — reviewed and meets good article criteria |
+| **B** | B-class — mostly complete but needs some work |
+| **C** | C-class — substantial content but missing important details |
+| **Start** | Start-class — basic information present but significantly incomplete |
+| **Stub** | Stub — very short article, needs significant expansion |
+
+Articles rated **Start** or **Stub** are typically the best candidates for student assignments, as they have clear room for improvement and are unlikely to overwhelm a first-time Wikipedia editor.
+
+## Finding articles
+
+<Steps>
+  <Step title="Open the Article Finder">
+    Go to `/article_finder`. You will see a search interface with filters for topic and quality.
+  </Step>
+  <Step title="Enter a search topic or category">
+    Type a Wikipedia category name or topic keyword. For example, entering `Women in science` will search for articles in that category and its subcategories.
+  </Step>
+  <Step title="Set quality filters">
+    Use the quality filter to limit results to articles below a certain rating — for example, showing only Stub and Start articles. This narrows results to articles most in need of editing.
+  </Step>
+  <Step title="Review the results">
+    The results list shows each article's title, its current quality rating, and a link to the article on Wikipedia. You can sort by quality to see the lowest-quality articles first.
+  </Step>
+  <Step title="Assign articles to your course">
+    Once you have identified suitable articles, you can assign them to your course from the course's **Articles** tab or via the assignment wizard.
+  </Step>
+</Steps>
+
+## Quality scores and Lift Wing
+
+Article quality predictions are provided by the **Lift Wing** service, which uses machine learning models trained on Wikipedia's article quality assessments. The model predicts a quality class based on article features such as:
+
+- Length and prose quality
+- Number of references
+- Presence of images and infoboxes
+- Wikipedia editor assessments on the article talk page
+
+<Note>
+  Lift Wing quality scores are predictions, not official Wikipedia ratings. The actual quality of an article may differ from the predicted class. Always review an article directly before assigning it.
+</Note>
+
+## Integration with course assignments
+
+The Article Finder is designed to feed directly into the course assignment workflow:
+
+- Articles you identify as suitable can be added to a course's article list.
+- Once added, the dashboard tracks all student edits to those articles during the course dates.
+- Edits are attributed to individual students and counted toward course statistics.
+
+For courses using the `ArticleScopedProgram` type, only edits to pre-defined articles are tracked. The Article Finder helps build that pre-defined list before the course begins.
+
+## Tips for choosing articles
+
+<Tip>
+  Look for articles with an existing but thin structure — a few paragraphs and minimal references — rather than completely empty stubs. These give students a starting point while still requiring substantial improvement.
+</Tip>
+
+<Tip>
+  Check the article's talk page before assigning it. If the article is actively being edited by experienced Wikipedia editors, students may encounter conflicts or have their edits reverted.
+</Tip>
+
+<Warning>
+  Avoid assigning articles on highly contested topics (politics, living people, religion) to students new to Wikipedia. These articles have stricter editing standards and higher rates of content disputes.
+</Warning>

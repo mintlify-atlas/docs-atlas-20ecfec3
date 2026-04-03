@@ -1,80 +1,405 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
+title: "Development environment setup"
+description: "Set up the Wiki Education Dashboard for local development on macOS, Linux, or Windows."
 ---
 
-## Get started in three steps
+The Dashboard is a Ruby on Rails application backed by MySQL/MariaDB, Redis, and a React/webpack frontend. You can get a local environment running using the automated setup script or by following the manual steps below.
 
-Get your documentation site running locally and make your first customization.
+## Prerequisites
 
-### Step 1: Set up your local environment
+Before starting, make sure you have the following installed:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+| Dependency | Version | Notes |
+|---|---|---|
+| Ruby | 3.4.8 | Use `rvm` or `rbenv` to manage versions |
+| Node.js | 14 or newer | Required for frontend builds |
+| Python | 3.5 or newer | Required to run the setup script |
+| MySQL or MariaDB | Any recent | For the application database |
+| Redis | Any recent | Used by Sidekiq for background jobs |
+| Git | Any | To clone the repository |
+| Pandoc | Any | For document conversion features |
 
-### Step 2: Deploy your changes
+## Script setup
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+The repository includes an automated setup script for Debian/Ubuntu and macOS. For Windows, the recommended approach is to use Ubuntu with WSL 2 first.
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+<Tabs>
+  <Tab title="Debian / Ubuntu">
+    <Steps>
+      <Step title="Fork and clone the repository">
+        Fork the repository on GitHub, then clone your fork:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+        ```bash
+        git clone https://github.com/your_username/WikiEduDashboard.git
+        cd WikiEduDashboard
+        ```
+      </Step>
+      <Step title="Install prerequisites">
+        Make sure `git`, `python3`, `nodejs`, and `ruby 3.4.8` are available on your system. You can install Ruby via `rvm`:
 
-### Step 3: Go live
+        ```bash
+        sudo apt-add-repository -y ppa:rael-gc/rvm
+        sudo apt install rvm
+        sudo usermod -a -G rvm $USER
+        # Close and reopen your terminal, then:
+        rvm install 3.4.8
+        rvm use 3.4.8
+        ```
+      </Step>
+      <Step title="Run the setup script">
+        From the repository root, run:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+        ```bash
+        python3 setup.py
+        ```
+
+        The script detects your OS and runs the appropriate setup steps. It will prompt for your sudo password and MySQL root password during installation.
+
+        <Tip>If the script fails, check `setup/log.txt` for details. You can also report issues at https://github.com/WikiEducationFoundation/WikiEduDashboard/issues/1709</Tip>
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="macOS">
+    <Steps>
+      <Step title="Install Xcode command line tools">
+        If you don't have `git` yet, run:
+
+        ```bash
+        xcode-select --install
+        ```
+
+        Then install [Homebrew](https://brew.sh) if you don't already have it.
+      </Step>
+      <Step title="Install Ruby 3.4.8">
+        Install GPG tools from [gpgtools.org](https://gpgtools.org), then use `rvm`:
+
+        ```bash
+        rvm install 3.4.8
+        rvm use 3.4.8
+        ```
+
+        Alternatively, use `rbenv`:
+
+        ```bash
+        rbenv install 3.4.8
+        rbenv local 3.4.8
+        ```
+      </Step>
+      <Step title="Fork and clone the repository">
+        ```bash
+        git clone https://github.com/your_username/WikiEduDashboard.git
+        cd WikiEduDashboard
+        ```
+      </Step>
+      <Step title="Run the setup script">
+        ```bash
+        python3 setup.py
+        ```
+
+        On macOS, the MySQL root password will be blank if the installer doesn't prompt you to set one.
+      </Step>
+    </Steps>
+  </Tab>
+  <Tab title="Windows (WSL 2)">
+    <Steps>
+      <Step title="Enable WSL and install Ubuntu">
+        1. Open **Turn Windows features on or off** from the Control Panel
+        2. Enable **Windows Subsystem for Linux** and **Virtual Machine Platform**
+        3. Restart when prompted
+        4. Install the [Ubuntu app](https://apps.microsoft.com/detail/9pdxgncfsczv) from the Microsoft Store
+      </Step>
+      <Step title="Set up Ubuntu and RVM">
+        Launch the Ubuntu terminal and run:
+
+        ```bash
+        sudo apt-add-repository -y ppa:rael-gc/rvm
+        sudo apt install rvm
+        sudo usermod -a -G rvm $USER
+        ```
+
+        Close and reopen the Ubuntu terminal to activate RVM.
+      </Step>
+      <Step title="Clone and install Ruby">
+        ```bash
+        git clone https://github.com/your_username/WikiEduDashboard.git
+        cd WikiEduDashboard
+        rvm install 3.4.8
+        ```
+      </Step>
+      <Step title="Install MariaDB and run the setup script">
+        ```bash
+        sudo apt-get update
+        sudo apt-get install -y mariadb-server libmariadb-dev
+        sudo /etc/init.d/mariadb start
+        python3 setup.py
+        ```
+      </Step>
+      <Step title="Build assets and start the server">
+        ```bash
+        yarn build
+        rails s
+        ```
+
+        The app is now available at `http://localhost:3000`.
+      </Step>
+    </Steps>
+
+    <Warning>
+      Store your repository in the Linux filesystem, not the Windows partition. If `pwd` shows a path starting with `/mnt/`, your tests will run very slowly. See the [Microsoft WSL filesystems guide](https://learn.microsoft.com/en-us/windows/wsl/filesystems) for how to move files.
+    </Warning>
+  </Tab>
+</Tabs>
+
+## Manual setup
+
+If the script doesn't work for your system, or you prefer manual control, follow these steps:
+
+<Steps>
+  <Step title="Fork and clone the repository">
+    Fork the repo at `https://github.com/WikiEducationFoundation/WikiEduDashboard`, then clone it:
+
+    ```bash
+    git clone https://github.com/your_username/WikiEduDashboard.git
+    cd WikiEduDashboard
+    ```
+  </Step>
+  <Step title="Install and select Ruby 3.4.8">
+    <Tabs>
+      <Tab title="rvm">
+        ```bash
+        rvm install 3.4.8
+        rvm use 3.4.8
+        ```
+      </Tab>
+      <Tab title="rbenv">
+        ```bash
+        rbenv install 3.4.8
+        rbenv local 3.4.8
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Install Node.js">
+    <Tabs>
+      <Tab title="Debian / Ubuntu">
+        ```bash
+        sudo apt install nodejs
+        ```
+      </Tab>
+      <Tab title="macOS">
+        ```bash
+        brew install node
+        ```
+      </Tab>
+      <Tab title="Windows">
+        Download and run the installer from [nodejs.org](https://nodejs.org/).
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Set up MySQL / MariaDB">
+    Install the database server:
+
+    <Tabs>
+      <Tab title="Debian / Ubuntu">
+        ```bash
+        sudo apt-get install -y mariadb-server libmariadb-dev
+        sudo mysql
+        ```
+      </Tab>
+      <Tab title="macOS">
+        ```bash
+        brew install mariadb
+        brew services start mariadb
+        sudo mysql
+        ```
+      </Tab>
+      <Tab title="Windows">
+        Install [XAMPP](https://www.apachefriends.org/index.html), then:
+
+        ```bash
+        C:\xampp\mysql\bin\mysql -u root
+        ```
+      </Tab>
+    </Tabs>
+
+    Once in the MySQL prompt, create the databases and user:
+
+    ```sql
+    CREATE DATABASE dashboard DEFAULT CHARACTER SET utf8 DEFAULT COLLATE utf8_general_ci;
+    CREATE DATABASE dashboard_testing DEFAULT CHARACTER SET utf8 DEFAULT COLLATE utf8_general_ci;
+    CREATE USER 'wiki'@'localhost' IDENTIFIED BY 'wikiedu';
+    GRANT ALL PRIVILEGES ON dashboard.* TO 'wiki'@'localhost';
+    GRANT ALL PRIVILEGES ON dashboard_testing.* TO 'wiki'@'localhost';
+    FLUSH PRIVILEGES;
+    exit
+    ```
+  </Step>
+  <Step title="Install gems">
+    ```bash
+    gem install bundler
+    bundle install
+    ```
+
+    If gems fail to build, install the required system libraries:
+
+    ```bash
+    sudo apt-get install libmysqlclient-dev libpq-dev
+    ```
+  </Step>
+  <Step title="Install Yarn and JavaScript packages">
+    Install [Yarn Modern](https://yarnpkg.com/getting-started/install), then:
+
+    ```bash
+    yarn
+    ```
+  </Step>
+  <Step title="Install Pandoc">
+    <Tabs>
+      <Tab title="Debian / Ubuntu">
+        ```bash
+        sudo apt install pandoc
+        ```
+      </Tab>
+      <Tab title="macOS / other">
+        See the [Pandoc installation guide](https://pandoc.org/installing.html). Only Pandoc itself is needed — no LaTeX or additional components.
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Install Redis">
+    <Tabs>
+      <Tab title="Debian / Ubuntu">
+        ```bash
+        sudo apt install redis-server
+        ```
+      </Tab>
+      <Tab title="macOS">
+        ```bash
+        brew install redis
+        ```
+      </Tab>
+      <Tab title="Windows">
+        Download [the Windows port](https://github.com/MSOpenTech/redis/releases) from the Microsoft Open Tech Group.
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Add configuration files">
+    Copy the example config files into place:
+
+    ```bash
+    cp config/application.example.yml config/application.yml
+    cp config/database.example.yml config/database.yml
+    ```
+
+    The default settings in `database.yml` match the `wiki` / `wikiedu` credentials created in the database step. Edit `application.yml` if you need to adjust any app-level settings.
+  </Step>
+  <Step title="Run database migrations">
+    ```bash
+    rake db:migrate
+    rake db:migrate RAILS_ENV=test
+    ```
+  </Step>
+  <Step title="Configure Git hooks (recommended)">
+    Set up a pre-commit linting hook:
+
+    ```bash
+    git config core.hooksPath .git-hooks
+    chmod +x .git-hooks/pre-commit
+    ```
+
+    Optionally, set up a post-merge hook that automatically updates dependencies when `Gemfile` or `package.json` changes:
+
+    ```bash
+    cp .git-hooks/pull-update-deps .git/hooks/post-merge
+    ```
+  </Step>
+</Steps>
+
+## Starting the development server
+
+Once setup is complete, you need three processes running simultaneously:
+
+<Steps>
+  <Step title="Start Redis">
+    On Linux, Redis typically runs as a daemon after installation. On macOS, start it manually:
+
+    ```bash
+    redis-server
+    ```
+
+    Or with Homebrew:
+
+    ```bash
+    redis-server /usr/local/etc/redis.conf
+    ```
+
+    To check whether Redis is already running on Linux:
+
+    ```bash
+    ps aux | grep redis-server
+    ```
+  </Step>
+  <Step title="Start the Rails server">
+    <Tabs>
+      <Tab title="macOS / Linux (recommended)">
+        Use `guard`, which starts the Rails dev server on `localhost:3000`, watches for file changes, and auto-runs related tests:
+
+        ```bash
+        guard
+        ```
+      </Tab>
+      <Tab title="Windows / simple start">
+        ```bash
+        rails s
+        ```
+      </Tab>
+    </Tabs>
+  </Step>
+  <Step title="Compile frontend assets">
+    In a separate terminal, run the webpack watcher:
+
+    ```bash
+    yarn start
+    ```
+
+    This builds JavaScript and stylesheets and recompiles on changes. Use `yarn build` instead to generate the minified production version.
+
+    <Tip>
+      For React-heavy pages, you can enable Hot Module Replacement (HMR) to see component changes without a full page reload. Set `hot_loading: 'true'` in `config/application.yml` and run `yarn hot` instead of `yarn start`.
+    </Tip>
+  </Step>
+</Steps>
+
+The frontend is now visible at `http://localhost:3000`. Sign in and visit `http://localhost:3000/campaigns` to create a campaign.
+
+## Populate sample data
+
+To get a working local dataset with example courses and editing activity:
+
+```bash
+rake dev:populate
+```
+
+This takes several minutes and populates your database with sample courses and users. To import revision and upload data, start Sidekiq or trigger updates from the Rails console.
+
+To set up additional test users and data, see the [User Roles](/guide/user-roles) documentation.
+
+## OAuth setup (optional)
+
+OAuth integration is only needed if you are working on features that make edits on Wikipedia on behalf of users. See the [Authentication guide](/guide/authentication) for details.
 
 ## Next steps
 
-Now that you have your docs running, explore these key features:
-
 <CardGroup cols={2}>
-
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
-
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
-
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
-
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
-
+  <Card title="Docker setup" icon="docker" href="/docker-setup">
+    Run the full stack in containers using Docker Compose.
+  </Card>
+  <Card title="Frontend development" icon="code" href="/development/frontend">
+    Learn about the React/Redux frontend architecture.
+  </Card>
+  <Card title="Testing" icon="flask" href="/development/testing">
+    Run the RSpec and JavaScript test suites.
+  </Card>
+  <Card title="Troubleshooting" icon="wrench" href="/operations/troubleshooting">
+    Common setup issues and how to fix them.
+  </Card>
 </CardGroup>
-
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>

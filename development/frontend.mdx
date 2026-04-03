@@ -1,0 +1,150 @@
+---
+title: "Frontend architecture"
+description: "Overview of the React/Redux frontend, component system, routing, and asset pipeline for the Wiki Education Dashboard."
+---
+
+The Dashboard frontend is built with React.js and Redux, written in JavaScript and JSX. Server-rendered pages use Haml templates. Stylesheets are written in Stylus with the Rupture utility for responsive breakpoints.
+
+## Technology stack
+
+| Layer | Technology |
+|---|---|
+| UI components | React.js (JSX) |
+| State management | Redux + Redux Toolkit |
+| Immutable updates | Immer |
+| Routing | React Router v4 |
+| Drag and drop | React DnD (timeline) |
+| Stylesheets | Stylus + Rupture |
+| Build tool | Webpack |
+| Package manager | Yarn |
+
+## Actions and Redux store
+
+Any impactful user interaction triggers a Redux action dispatched to the store. New features should use plain action objects handled by reducers. Async operations (API calls) use Thunk middleware.
+
+```js
+// Dispatching an action from a component
+dispatch({ type: 'RECEIVE_COURSE', data: courseData });
+
+// Async action with Thunk
+export const fetchCourse = courseSlug => dispatch => {
+  return API.fetch(`/courses/${courseSlug}/course.json`)
+    .then(data => dispatch({ type: 'RECEIVE_COURSE', data }));
+};
+```
+
+Redux uses a **single store** built from many independent reducer functions. Container components subscribe via `connect()`:
+
+```js
+const mapStateToProps = state => ({
+  course: state.course,
+  users: state.users,
+});
+
+const mapDispatchToProps = dispatch => ({
+  updateCourse: data => dispatch(updateCourse(data)),
+});
+
+export default connect(mapStateToProps, mapDispatchToProps)(CourseComponent);
+```
+
+### Immer for immutable updates
+
+For components using traditional Redux reducers, use Immer's `produce` function:
+
+```js
+import { produce } from 'immer';
+
+const reducer = (state = initialState, action) =>
+  produce(state, draft => {
+    switch (action.type) {
+      case 'UPDATE_COURSE':
+        draft.course = action.data;
+        break;
+    }
+  });
+```
+
+## Components
+
+Components are the view layer. They contain markup and trigger actions based on user input.
+
+### Higher-order components
+
+Higher-order components (HOCs) wrap other components to provide reusable behavior without mixins. They live in `app/assets/javascripts/components/high_order/`.
+
+The `Conditional` HOC conditionally renders any component based on a boolean prop:
+
+```js
+// Before — the component always renders
+module.exports = Select;
+
+// After — the component only renders when show=true
+module.exports = Conditional(Select);
+
+// Usage
+<Select show={userIsEnrolled} options={articleOptions} />
+```
+
+### Common components
+
+Common components are shared utilities used across the application: inputs, modals, date pickers, and similar UI elements. They live in `app/assets/javascripts/components/common/`.
+
+## Routing
+
+Client-side routing uses React Router v4. The entry point is `app/assets/javascripts/components/util/routes.jsx`, which defines URL handlers and component hierarchies.
+
+The root of the React tree is `app/assets/javascripts/components/app.jsx` — this is where the Redux store is created and injected into the app.
+
+## API utility
+
+`app/assets/javascripts/utils/api.js` contains AJAX requests that communicate with the Rails backend. Requests are gradually migrated to Redux action files as features are updated.
+
+```js
+// Example API call pattern
+import API from '../utils/api';
+
+API.fetch(`/courses/${courseSlug}/articles.json`)
+  .then(({ course }) => dispatch(receiveArticles(course.articles)));
+```
+
+## Running the frontend
+
+<CodeGroup>
+```bash Development (watch mode)
+yarn start
+```
+```bash Production build
+yarn build
+```
+```bash Hot Module Replacement
+yarn hot
+```
+```bash Run tests
+yarn test
+```
+</CodeGroup>
+
+`yarn start` builds JavaScript and Stylus assets and watches for changes. `yarn build` generates minified production assets (required before running RSpec feature tests).
+
+### Hot Module Replacement
+
+HMR lets you edit React components and see changes in the browser without a full page reload. To enable it:
+
+1. Set `hot_loading: true` in `config/application.yml`
+2. Run `yarn hot`
+
+<Warning>
+HMR serves files from memory — no files are written to disk. Run `yarn build` before running the RSpec test suite, which requires assets on disk.
+</Warning>
+
+## Dependency management
+
+Add or update JavaScript dependencies with Yarn:
+
+```bash
+yarn add package-name
+yarn add --dev package-name
+```
+
+This updates both `package.json` and `yarn.lock`. Never edit `yarn.lock` manually or use npm — use Yarn exclusively.

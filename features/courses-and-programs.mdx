@@ -1,0 +1,211 @@
+---
+title: "Courses and Programs"
+description: "Create and manage courses or programs, enroll students, and track Wikipedia editing activity through the course dashboard."
+---
+
+A **course** (or **program**, depending on your deployment) is the central unit of the Wiki Education Dashboard. It groups together an instructor, a set of students or editors, assigned Wikipedia articles, a timeline, and statistics about editing activity. All Wikipedia edits made by enrolled participants during the course dates are tracked automatically.
+
+## Deployment modes
+
+The dashboard runs in two configurations that use different terminology and have different approval requirements.
+
+<Tabs>
+  <Tab title="Wiki Education Dashboard">
+    Used at [dashboard.wikiedu.org](https://dashboard.wikiedu.org) for the Wikipedia Student Program. Courses involve college students and instructors editing English Wikipedia.
+
+    - Courses require admin approval before students can enroll.
+    - Submitting a course sends an announcement email to Wiki Education staff.
+    - The term **Course** and **Student** are used throughout the interface.
+    - Enabled by setting `wiki_education: true` in `config/application.yml`.
+  </Tab>
+  <Tab title="Programs & Events Dashboard">
+    Used at [outreachdashboard.wmflabs.org](https://outreachdashboard.wmflabs.org) for the global Wikimedia community across many languages.
+
+    - Programs are approved automatically upon creation — no admin approval step.
+    - The terms **Program** and **Editor** are used in place of Course and Student.
+    - Supports multi-wiki editing and translated training content loaded from meta.wikimedia.org.
+    - Enabled by setting `wiki_education: false` in `config/application.yml`.
+  </Tab>
+</Tabs>
+
+## Course types
+
+The dashboard supports several course types. Each type controls which features are available, whether a passcode is required, and how wiki edits are handled.
+
+<CardGroup cols={2}>
+  <Card title="ClassroomProgramCourse" icon="graduation-cap">
+    The default type for Wiki Education. Requires a passcode. Timeline is always enabled. Wiki edits are enabled and a wiki course page is created when the course is submitted.
+  </Card>
+  <Card title="BasicCourse" icon="book">
+    A general-purpose course type for Programs & Events. No passcode required. Multiple roles per user are allowed. Wiki course page is enabled by default.
+  </Card>
+  <Card title="Editathon" icon="pencil">
+    Designed for in-person or online edit-a-thon events. No passcode required. Wiki edits are disabled by default. Uses exact start and end times.
+  </Card>
+  <Card title="ArticleScopedProgram" icon="file-text">
+    Tracks only edits to a pre-defined list of articles. No passcode required. Useful for programs where the article scope is fixed in advance.
+  </Card>
+  <Card title="FellowsCohort" icon="users">
+    For Wiki Education fellowship programs. Tracks both students and instructors with distinct wiki template parameters.
+  </Card>
+  <Card title="VisitingScholarship" icon="award">
+    For visiting scholar programs. Single primary editor with wiki template support.
+  </Card>
+  <Card title="SingleUser" icon="user">
+    A course associated with a single user. The creator is automatically added as an editor rather than an instructor.
+  </Card>
+</CardGroup>
+
+## Creating a course
+
+<Note>
+  You must be logged in with a Wikipedia account and have completed the onboarding process (selecting the instructor role at `/onboarding`) before you can create a course.
+</Note>
+
+<Steps>
+  <Step title="Open the course creator">
+    Click **Create Course** from the home page or navigate to `/course_creator`. This opens the course creation wizard.
+  </Step>
+  <Step title="Fill in required fields">
+    Provide the following required fields:
+
+    | Field | Description |
+    |-------|-------------|
+    | **Title** | The name of your course (e.g., `Introduction to Environmental Science`) |
+    | **School** | Your institution name (e.g., `University of Michigan`) |
+    | **Term** | The term identifier (e.g., `Fall 2026`) |
+    | **Start date** | The first day of the course |
+    | **End date** | The last day of the course |
+
+    Optional fields include subject, description, expected number of students, and home wiki (language and project).
+
+    The URL slug is generated automatically as `School/Title_(Term)`.
+  </Step>
+  <Step title="Select a course type">
+    Choose the course type appropriate to your program. On the Wiki Education Dashboard, `ClassroomProgramCourse` is the default. On Programs & Events, you can choose between `BasicCourse`, `Editathon`, and `ArticleScopedProgram`.
+  </Step>
+  <Step title="Submit the course">
+    After creation, click **Submit** from the banner on your course page. On the Wiki Education Dashboard, this sends a notification email to Wiki Education staff and places the course in the approval queue.
+
+    On the Programs & Events Dashboard, submission is not required — the course is approved automatically.
+  </Step>
+</Steps>
+
+## Getting approval (Wiki Education only)
+
+After you submit, an admin reviews the course. To approve it, the admin clicks **Edit Details** on the course page and adds it to a campaign by clicking the **+** button next to **Campaigns**.
+
+Once approved:
+- The course status changes from **submitted** to **approved**.
+- A notification banner appears showing the enrollment link, which includes the passcode.
+- Automatic Wikipedia edits are enabled (wiki course page creation, assignment postings).
+
+<Tip>
+  If you are an admin testing locally, you can approve your own course by adding it to a campaign from the Edit Details panel.
+</Tip>
+
+## Enrollment links and passcodes
+
+Students join a course using an enrollment URL that embeds the course passcode:
+
+```
+/courses/:course_id/enroll/:passcode
+```
+
+For example:
+```
+/courses/University_of_Michigan/Env_Science_(Fall_2026)/enroll/abc123
+```
+
+Instructors can also add students manually from the **Students** tab:
+
+<Steps>
+  <Step title="Go to the Students tab">
+    Open your course and click the **Students** (or **Editors**) tab.
+  </Step>
+  <Step title="Open enrollment">
+    Click **Enrollment** (or **Participation**) to expand the enrollment panel.
+  </Step>
+  <Step title="Add by username">
+    Enter the student's Wikipedia username and click **Enroll** (or **Add Editor**).
+  </Step>
+</Steps>
+
+<Warning>
+  The same Wikipedia account cannot be both an instructor and a student in the same course. Use a separate Wikipedia account to test student enrollment.
+</Warning>
+
+## Course dashboard tabs
+
+Once a course is created, its dashboard page is organized into the following tabs:
+
+| Tab | Description |
+|-----|-------------|
+| **Overview** | Course summary, statistics, description, and instructor/staff details |
+| **Students** | List of enrolled students with individual revision counts, training completion, and article assignments |
+| **Articles** | All Wikipedia articles worked on during the course, with character contributions, views, and quality scores |
+| **Timeline** | The week-by-week course timeline with assignments and training modules per week |
+| **Uploads** | Files uploaded to Wikimedia Commons by course participants |
+
+## JSON API endpoints
+
+The dashboard exposes JSON endpoints for each major data type. All endpoints follow the pattern `/courses/:school/:title_(term)/<resource>.json`.
+
+<CodeGroup>
+
+```bash course data
+GET /courses/:slug/course.json
+```
+
+```bash articles
+GET /courses/:slug/articles.json
+```
+
+```bash users
+GET /courses/:slug/users.json
+```
+
+```bash assignments
+GET /courses/:slug/assignments.json
+```
+
+```bash timeline
+GET /courses/:slug/timeline.json
+```
+
+```bash uploads
+GET /courses/:slug/uploads.json
+```
+
+```bash campaigns
+GET /courses/:slug/campaigns.json
+```
+
+```bash tags
+GET /courses/:slug/tags.json
+```
+
+</CodeGroup>
+
+There are also aggregate endpoints for bulk participant data:
+
+```bash
+GET /courses/classroom_program_students.json
+GET /courses/classroom_program_students_and_instructors.json
+GET /courses/fellows_cohort_students.json
+GET /courses/fellows_cohort_students_and_instructors.json
+```
+
+These return course titles, school names, slugs, and associated usernames.
+
+## Triggering a data update
+
+Course statistics update automatically on a background schedule. To trigger an immediate update:
+
+- Navigate to `/courses/:school/:title_(term)/manual_update` (requires super-admin permissions).
+- Or visit `/courses/:school/:title_(term)/needs_update` to schedule a full update.
+
+```bash
+GET /courses/University_of_Michigan/Env_Science_(Fall_2026)/manual_update
+GET /courses/University_of_Michigan/Env_Science_(Fall_2026)/needs_update
+```
